@@ -1,0 +1,114 @@
+# Oracle Price Feed
+
+A production-ready, zero-dependency price oracle server. It polls five public
+exchange APIs, rejects outliers with a median-absolute-deviation filter, takes
+the median of the survivors, signs each report with Ed25519, and serves the
+result over a small HTTP/JSON API with Prometheus metrics.
+
+## Quick start (local)
+
+```bash
+cd oracle
+npm run dev
+curl localhost:8787/v1/price/BTC-USD
+```
+
+## Deploy to a server
+
+Ubuntu 22.04 / 24.04, Debian 12, or any systemd distro with apt or dnf.
+
+```bash
+scp -r oracle/ root@your-server:/root/
+ssh root@your-server
+cd /root/oracle
+chmod +x deploy.sh
+
+# plain HTTP
+sudo ./deploy.sh
+
+# with nginx vhost + Let's Encrypt TLS
+sudo DOMAIN=oracle.example.com EMAIL=ops@example.com ./deploy.sh
+```
+
+The script is idempotent — re-run it to upgrade. It installs Node.js, creates a
+locked-down `oracle` system user, installs a hardened systemd unit, configures
+nginx with rate limiting, opens the firewall, sets up logrotate, and waits for
+the health endpoint before reporting success.
+
+Useful overrides:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SYMBOLS` | `BTC/USD,ETH/USD,SOL/USD` | Feeds to publish |
+| `PORT` | `8787` | Upstream port behind nginx |
+| `API_KEYS` | empty (public) | Comma-separated keys for `x-api-key` |
+| `SKIP_NGINX` | `0` | Set `1` to run bare on `PORT` |
+| `SKIP_FIREWALL` | `0` | Set `1` to leave ufw alone |
+| `NODE_MAJOR` | `20` | Node.js major version |
+
+## API
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /health` | Aggregate status, per-source success/failure counters |
+| `GET /v1/prices` | All feeds |
+| `GET /v1/price/BTC-USD` | Single feed |
+| `GET /v1/history/BTC-USD` | Rolling in-memory history |
+| `GET /pubkey` | Ed25519 public key (PEM) |
+| `GET /metrics` | Prometheus exposition (localhost only via nginx) |
+
+Sample report:
+
+```json
+{
+  "symbol": "BTC/USD",
+  "price": 64125.31,
+  "decimals": 8,
+  "confidence": 0.9712,
+  "spreadPct": 0.0143,
+  "sources": ["coinbase", "kraken", "binance", "okx"],
+  "rejected": ["bitstamp"],
+  "round": 4192,
+  "timestamp": 1755000000000,
+  "signature": "base64..."
+}
+```
+
+## Verifying a signature
+
+The signature covers the canonical JSON of the report **without** the
+`signature`, `stale`, `pendingJump`, and `ageMs` fields.
+
+```js
+import { createPublicKey, verify } from "node:crypto";
+import { canonicalize } from "./src/signer.js";
+
+const { signature, stale, pendingJump, ageMs, ...body } = report;
+const ok = verify(
+  null,
+  Buffer.from(canonicalize(body)),
+  createPublicKey(pubkeyPem),
+  Buffer.from(signature, "base64"),
+);
+```
+
+## Safety guards
+
+- **Minimum sources** — a report is withheld unless `MIN_SOURCES` agree.
+- **MAD outlier rejection** — exchanges outside 3×MAD (or `MAX_DEVIATION_PCT`)
+  are dropped from the median.
+- **Jump guard** — a move larger than `MAX_JUMP_PCT` in one round is held for
+  confirmation instead of published immediately.
+- **Staleness** — feeds older than `STALENESS_MS` are flagged `stale: true` and
+  `/v1/price/:symbol` answers `503`.
+
+## Operations
+
+```bash
+systemctl status oracle-feed
+journalctl -u oracle-feed -f
+sudo nano /etc/oracle-feed.env && sudo systemctl restart oracle-feed
+```
+
+Back up `/var/lib/oracle-feed/ed25519.pem` — losing it rotates the identity that
+downstream consumers pin.

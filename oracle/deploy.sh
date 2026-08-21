@@ -1,0 +1,286 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Oracle Price Feed — one-shot server provisioning script
+#
+# Tested on Ubuntu 22.04 / 24.04, Debian 12. Works on any systemd distro with
+# apt or dnf. Idempotent: safe to re-run for upgrades.
+#
+#   sudo ./deploy.sh                       # local install, HTTP on port 80
+#   sudo DOMAIN=oracle.example.com \
+#        EMAIL=ops@example.com ./deploy.sh # + nginx vhost + Let's Encrypt TLS
+#
+# Env overrides: APP_USER APP_DIR PORT SYMBOLS API_KEYS NODE_MAJOR SKIP_NGINX
+#                SKIP_FIREWALL DOMAIN EMAIL
+# =============================================================================
+set -Eeuo pipefail
+
+APP_NAME="oracle-feed"
+APP_USER="${APP_USER:-oracle}"
+APP_DIR="${APP_DIR:-/opt/oracle-feed}"
+DATA_DIR="/var/lib/${APP_NAME}"
+ENV_FILE="/etc/${APP_NAME}.env"
+PORT="${PORT:-8787}"
+SYMBOLS="${SYMBOLS:-BTC/USD,ETH/USD,SOL/USD}"
+API_KEYS="${API_KEYS:-}"
+NODE_MAJOR="${NODE_MAJOR:-20}"
+DOMAIN="${DOMAIN:-}"
+EMAIL="${EMAIL:-}"
+SKIP_NGINX="${SKIP_NGINX:-0}"
+SKIP_FIREWALL="${SKIP_FIREWALL:-0}"
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+log()  { printf '\033[1;36m[deploy]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[warn]\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
+trap 'die "failed at line $LINENO"' ERR
+
+[[ $EUID -eq 0 ]] || die "run as root:  sudo ./deploy.sh"
+
+# ---------------------------------------------------------------- 1. platform
+if command -v apt-get >/dev/null 2>&1; then
+  PKG=apt
+elif command -v dnf >/dev/null 2>&1; then
+  PKG=dnf
+else
+  die "unsupported distro: need apt or dnf"
+fi
+command -v systemctl >/dev/null 2>&1 || die "systemd is required"
+log "package manager: $PKG"
+
+# ------------------------------------------------------------ 2. base packages
+log "installing base packages"
+if [[ $PKG == apt ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq curl ca-certificates gnupg rsync jq >/dev/null
+else
+  dnf install -y -q curl ca-certificates gnupg2 rsync jq >/dev/null
+fi
+
+# -------------------------------------------------------------------- 3. node
+NEED_NODE=1
+if command -v node >/dev/null 2>&1; then
+  CURRENT="$(node -p 'process.versions.node.split(".")[0]')"
+  [[ "$CURRENT" -ge "$NODE_MAJOR" ]] && NEED_NODE=0 && log "node v$(node -v) already present"
+fi
+if [[ $NEED_NODE -eq 1 ]]; then
+  log "installing Node.js ${NODE_MAJOR}.x"
+  if [[ $PKG == apt ]]; then
+    curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - >/dev/null
+    apt-get install -y -qq nodejs >/dev/null
+  else
+    dnf module reset -y nodejs >/dev/null 2>&1 || true
+    dnf module install -y "nodejs:${NODE_MAJOR}" >/dev/null
+  fi
+  log "node $(node -v) installed"
+fi
+
+# --------------------------------------------------------------- 4. user/dirs
+if ! id -u "$APP_USER" >/dev/null 2>&1; then
+  log "creating system user $APP_USER"
+  useradd --system --create-home --home-dir "/home/$APP_USER" --shell /usr/sbin/nologin "$APP_USER" \
+    || useradd --system --create-home --home-dir "/home/$APP_USER" --shell /sbin/nologin "$APP_USER"
+fi
+install -d -o "$APP_USER" -g "$APP_USER" -m 0755 "$APP_DIR"
+install -d -o "$APP_USER" -g "$APP_USER" -m 0750 "$DATA_DIR"
+
+# ------------------------------------------------------------------- 5. code
+log "syncing application to $APP_DIR"
+rsync -a --delete \
+  --exclude '.git' --exclude 'node_modules' --exclude '.data' --exclude 'deploy.sh' \
+  "$SRC_DIR/" "$APP_DIR/"
+chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+
+# The server has zero runtime dependencies; this is a no-op unless you add any.
+if [[ -f "$APP_DIR/package-lock.json" ]]; then
+  sudo -u "$APP_USER" npm --prefix "$APP_DIR" ci --omit=dev >/dev/null 2>&1 || true
+fi
+
+# --------------------------------------------------------------------- 6. env
+if [[ ! -f "$ENV_FILE" ]]; then
+  log "writing $ENV_FILE"
+  cat >"$ENV_FILE" <<EOF
+NODE_ENV=production
+HOST=127.0.0.1
+PORT=${PORT}
+SYMBOLS=${SYMBOLS}
+POLL_INTERVAL_MS=10000
+STALENESS_MS=60000
+MIN_SOURCES=3
+MAX_DEVIATION_PCT=5
+MAX_JUMP_PCT=10
+HISTORY_SIZE=720
+SOURCE_TIMEOUT_MS=4000
+API_KEYS=${API_KEYS}
+RATE_LIMIT_PER_MIN=120
+CORS_ORIGIN=*
+SIGNING_KEY_PATH=${DATA_DIR}/ed25519.pem
+EOF
+  chmod 0640 "$ENV_FILE"
+  chown root:"$APP_USER" "$ENV_FILE"
+else
+  log "keeping existing $ENV_FILE"
+fi
+
+# ----------------------------------------------------------------- 7. systemd
+log "installing systemd unit"
+cat >"/etc/systemd/system/${APP_NAME}.service" <<EOF
+[Unit]
+Description=Oracle Price Feed server
+Documentation=https://github.com/your-org/oracle-price-feed
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=${APP_USER}
+Group=${APP_USER}
+WorkingDirectory=${APP_DIR}
+EnvironmentFile=${ENV_FILE}
+ExecStart=/usr/bin/env node ${APP_DIR}/src/server.js
+Restart=always
+RestartSec=3
+StartLimitBurst=0
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${APP_NAME}
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+ReadWritePaths=${DATA_DIR}
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable "${APP_NAME}.service" >/dev/null
+systemctl restart "${APP_NAME}.service"
+
+# -------------------------------------------------------------- 8. healthcheck
+log "waiting for health endpoint"
+HEALTHY=0
+for i in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then HEALTHY=1; break; fi
+  sleep 1
+done
+[[ $HEALTHY -eq 1 ]] || { journalctl -u "${APP_NAME}" -n 40 --no-pager; die "service did not become healthy"; }
+log "service healthy"
+
+# ------------------------------------------------------------------- 9. nginx
+if [[ "$SKIP_NGINX" != "1" ]]; then
+  log "configuring nginx reverse proxy"
+  if [[ $PKG == apt ]]; then apt-get install -y -qq nginx >/dev/null; else dnf install -y -q nginx >/dev/null; fi
+  SERVER_NAME="${DOMAIN:-_}"
+  CONF_DIR=/etc/nginx/conf.d
+  cat >"${CONF_DIR}/${APP_NAME}.conf" <<EOF
+limit_req_zone \$binary_remote_addr zone=oracle_rl:10m rate=10r/s;
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${SERVER_NAME};
+
+    access_log /var/log/nginx/${APP_NAME}.access.log;
+    error_log  /var/log/nginx/${APP_NAME}.error.log;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+
+    # Keep Prometheus scraping private.
+    location /metrics {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        proxy_pass http://127.0.0.1:${PORT};
+    }
+
+    location / {
+        limit_req zone=oracle_rl burst=20 nodelay;
+        proxy_pass http://127.0.0.1:${PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 30s;
+    }
+}
+EOF
+  [[ -f /etc/nginx/sites-enabled/default ]] && rm -f /etc/nginx/sites-enabled/default
+  nginx -t >/dev/null && systemctl enable --now nginx >/dev/null && systemctl reload nginx
+  log "nginx active on port 80"
+
+  if [[ -n "$DOMAIN" && -n "$EMAIL" ]]; then
+    log "requesting Let's Encrypt certificate for $DOMAIN"
+    if [[ $PKG == apt ]]; then apt-get install -y -qq certbot python3-certbot-nginx >/dev/null;
+    else dnf install -y -q certbot python3-certbot-nginx >/dev/null; fi
+    certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$EMAIL" --redirect \
+      || warn "certbot failed — check DNS A record for $DOMAIN, then re-run: certbot --nginx -d $DOMAIN"
+  elif [[ -n "$DOMAIN" ]]; then
+    warn "DOMAIN set without EMAIL — skipping TLS issuance"
+  fi
+fi
+
+# --------------------------------------------------------------- 10. firewall
+if [[ "$SKIP_FIREWALL" != "1" ]] && command -v ufw >/dev/null 2>&1; then
+  log "configuring ufw"
+  ufw allow OpenSSH >/dev/null 2>&1 || ufw allow 22/tcp >/dev/null 2>&1 || true
+  ufw allow 80/tcp  >/dev/null 2>&1 || true
+  ufw allow 443/tcp >/dev/null 2>&1 || true
+  ufw --force enable >/dev/null 2>&1 || true
+fi
+
+# --------------------------------------------------------------- 11. logrotate
+cat >"/etc/logrotate.d/${APP_NAME}" <<EOF
+/var/log/nginx/${APP_NAME}.*.log {
+    daily
+    rotate 14
+    compress
+    missingok
+    notifempty
+    sharedscripts
+    postrotate
+        [ -f /var/run/nginx.pid ] && kill -USR1 \$(cat /var/run/nginx.pid) || true
+    endscript
+}
+EOF
+
+# ------------------------------------------------------------------ 12. report
+PUBKEY="$(curl -fsS "http://127.0.0.1:${PORT}/pubkey" | jq -r '.publicKey' 2>/dev/null | head -n 2 | tail -n 1 || true)"
+BASE_URL="http://$(hostname -I 2>/dev/null | awk '{print $1}')"
+[[ -n "$DOMAIN" ]] && BASE_URL="https://${DOMAIN}"
+
+cat <<EOF
+
+  Oracle Price Feed deployed
+
+  Service     systemctl status ${APP_NAME}
+  Logs        journalctl -u ${APP_NAME} -f
+  Config      ${ENV_FILE}   (edit, then: systemctl restart ${APP_NAME})
+  Keys        ${DATA_DIR}/ed25519.pem  (ed25519 signing key — back this up)
+
+  Endpoints
+    ${BASE_URL}/health
+    ${BASE_URL}/v1/prices
+    ${BASE_URL}/v1/price/BTC-USD
+    ${BASE_URL}/v1/history/BTC-USD
+    ${BASE_URL}/pubkey
+    /metrics (localhost only)
+
+  Signing pubkey starts: ${PUBKEY:-<pending>}
+
+EOF
