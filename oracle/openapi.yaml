@@ -69,18 +69,30 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PublicKey" }
-  /openapi.json:
+  /openapi.yaml:
     get:
       tags: [system]
       operationId: getOpenApiSpec
-      summary: This specification as JSON
+      summary: This specification
       security: []
       responses:
         "200":
           description: OpenAPI document
           content:
-            application/json:
-              schema: { type: object, additionalProperties: true }
+            application/yaml:
+              schema: { type: string }
+  /docs:
+    get:
+      tags: [system]
+      operationId: getDocs
+      summary: Swagger UI
+      security: []
+      responses:
+        "200":
+          description: HTML documentation page
+          content:
+            text/html:
+              schema: { type: string }
   /v1/prices:
     get:
       tags: [prices]
