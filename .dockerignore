@@ -1,0 +1,9 @@
+node_modules
+.git
+.output
+.vinxi
+dist
+src
+public
+oracle/.data
+**/*.log
