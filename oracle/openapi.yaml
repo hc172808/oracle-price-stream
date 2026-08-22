@@ -1,0 +1,279 @@
+openapi: 3.1.0
+info:
+  title: Oracle Price Feed API
+  version: 1.0.0
+  description: |
+    Multi-source aggregated price oracle. Every published report is signed with
+    Ed25519; verify signatures against the key served by `GET /pubkey` using the
+    canonical JSON encoding described in `PriceReport.signature`.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8787
+    description: Local node
+  - url: https://oracle.example.com
+    description: Production node
+security:
+  - ApiKeyHeader: []
+  - ApiKeyQuery: []
+  - {}
+tags:
+  - name: prices
+  - name: system
+paths:
+  /:
+    get:
+      tags: [system]
+      operationId: getServiceInfo
+      summary: Service metadata and endpoint index
+      security: []
+      responses:
+        "200":
+          description: Service info
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceInfo" }
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Node and feed health
+      security: []
+      responses:
+        "200":
+          description: Health report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /metrics:
+    get:
+      tags: [system]
+      operationId: getMetrics
+      summary: Prometheus exposition (localhost only behind nginx)
+      security: []
+      responses:
+        "200":
+          description: Prometheus text format
+          content:
+            text/plain:
+              schema: { type: string }
+  /pubkey:
+    get:
+      tags: [system]
+      operationId: getPublicKey
+      summary: Ed25519 signing public key (SPKI PEM)
+      security: []
+      responses:
+        "200":
+          description: Public key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicKey" }
+  /openapi.yaml:
+    get:
+      tags: [system]
+      operationId: getOpenApiSpec
+      summary: This specification
+      security: []
+      responses:
+        "200":
+          description: OpenAPI document
+          content:
+            application/yaml:
+              schema: { type: string }
+  /docs:
+    get:
+      tags: [system]
+      operationId: getDocs
+      summary: Swagger UI
+      security: []
+      responses:
+        "200":
+          description: HTML documentation page
+          content:
+            text/html:
+              schema: { type: string }
+  /v1/prices:
+    get:
+      tags: [prices]
+      operationId: listPrices
+      summary: Latest report for every configured symbol
+      responses:
+        "200":
+          description: Price list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [prices, timestamp]
+                properties:
+                  prices:
+                    type: array
+                    items: { $ref: "#/components/schemas/PriceReport" }
+                  timestamp: { type: integer, format: int64 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/price/{symbol}:
+    get:
+      tags: [prices]
+      operationId: getPrice
+      summary: Latest report for one symbol
+      parameters:
+        - $ref: "#/components/parameters/Symbol"
+      responses:
+        "200":
+          description: Price report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriceReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: Symbol known but no price available (quorum not met)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriceReport" }
+  /v1/history/{symbol}:
+    get:
+      tags: [prices]
+      operationId: getHistory
+      summary: Rolling price history for one symbol
+      parameters:
+        - $ref: "#/components/parameters/Symbol"
+      responses:
+        "200":
+          description: History points, oldest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/History" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+components:
+  securitySchemes:
+    ApiKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
+    ApiKeyQuery:
+      type: apiKey
+      in: query
+      name: api_key
+  parameters:
+    Symbol:
+      name: symbol
+      in: path
+      required: true
+      description: Pair with a dash or omitted quote, e.g. `BTC-USD` or `BTC`.
+      schema: { type: string, pattern: "^[A-Za-z0-9]+(-[A-Za-z0-9]+)?$" }
+      example: BTC-USD
+  responses:
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Unknown symbol or no data
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Per-IP rate limit exceeded
+      headers:
+        retry-after:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, example: unauthorized }
+        symbol: { type: string }
+        path: { type: string }
+        supported:
+          type: array
+          items: { type: string }
+    ServiceInfo:
+      type: object
+      properties:
+        service: { type: string }
+        version: { type: string }
+        symbols: { type: array, items: { type: string } }
+        pollIntervalMs: { type: integer }
+        endpoints: { type: array, items: { type: string } }
+    PublicKey:
+      type: object
+      properties:
+        algorithm: { type: string, const: ed25519 }
+        publicKey: { type: string, description: SPKI PEM }
+    PriceReport:
+      type: object
+      required: [symbol, price, stale]
+      properties:
+        symbol: { type: string, example: BTC/USD }
+        price:
+          type: [number, "null"]
+          description: Aggregated median price, 8 decimals.
+          example: 64213.55
+        decimals: { type: integer, example: 8 }
+        confidence:
+          type: number
+          description: 0-1 agreement score across accepted sources.
+        spreadPct:
+          type: number
+          description: Percentage spread between accepted source prices.
+        sources:
+          type: array
+          description: Source ids that contributed to this report.
+          items: { type: string }
+        rejected:
+          type: array
+          description: Source ids rejected as outliers this round.
+          items: { type: string }
+        round: { type: integer }
+        timestamp: { type: integer, format: int64 }
+        ageMs: { type: integer }
+        stale: { type: boolean }
+        pendingJump:
+          type: boolean
+          description: Circuit breaker is holding a large move for confirmation.
+        lastError: { type: string }
+        signature:
+          type: [string, "null"]
+          description: >
+            Base64 Ed25519 signature over the canonical JSON of
+            {symbol, price, decimals, confidence, spreadPct, sources, rejected,
+            round, timestamp} with object keys sorted lexicographically.
+    History:
+      type: object
+      properties:
+        symbol: { type: string }
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              ts: { type: integer, format: int64 }
+              price: { type: number }
+    Health:
+      type: object
+      properties:
+        status: { type: string, enum: [healthy, degraded, down] }
+        feeds: { type: integer }
+        healthyFeeds: { type: integer }
+        round: { type: integer }
+        uptimeSec: { type: integer }
+        sources:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              ok: { type: integer }
+              fail: { type: integer }
+              lastError: { type: [string, "null"] }
+              lastLatencyMs: { type: [integer, "null"] }
