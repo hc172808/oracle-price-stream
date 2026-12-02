@@ -5,14 +5,17 @@ import { aggregate } from "./aggregate.js";
 import { signPayload } from "./signer.js";
 
 export class FeedEngine {
-  constructor(config) {
+  constructor(config, alerter = null, srcs = sources) {
     this.config = config;
+    this.alerter = alerter;
+    this.sources = srcs;
+    this.rejectStats = new Map(); // symbol -> {rounds, rejected}
     this.state = new Map(); // symbol -> latest report
     this.history = new Map(); // symbol -> [{ts, price}]
     this.sourceHealth = new Map(); // sourceId -> {ok, fail, lastError, lastLatencyMs}
     this.round = 0;
     this.timer = null;
-    for (const s of sources) this.sourceHealth.set(s.id, { ok: 0, fail: 0, lastError: null, lastLatencyMs: null });
+    for (const s of srcs) this.sourceHealth.set(s.id, { ok: 0, fail: 0, lastError: null, lastLatencyMs: null });
   }
 
   start() {
@@ -29,7 +32,7 @@ export class FeedEngine {
 
   async pollSymbol(symbol) {
     const results = await Promise.all(
-      sources.map(async (s) => {
+      this.sources.map(async (s) => {
         const started = Date.now();
         const health = this.sourceHealth.get(s.id);
         try {
@@ -60,8 +63,21 @@ export class FeedEngine {
       } else {
         this.state.set(symbol, { symbol, price: null, stale: true, lastAttemptAt: ts, lastError: agg.reason });
       }
+      this.#alert(`stale:${symbol}`, "critical", `${symbol} feed has no valid price`, { reason: agg.reason });
       return;
     }
+
+    // Outlier rate over the last 20 rounds
+    const rs = this.rejectStats.get(symbol) ?? { rounds: 0, rejected: 0 };
+    rs.rounds += 1;
+    rs.rejected += agg.rejected?.length ? 1 : 0;
+    if (rs.rounds >= 20) {
+      if (rs.rejected / rs.rounds > this.config.alertRejectRatio)
+        this.#alert(`outliers:${symbol}`, "warning", `${symbol} outlier rejection rate ${Math.round((rs.rejected / rs.rounds) * 100)}%`, { rejected: agg.rejected });
+      rs.rounds = 0;
+      rs.rejected = 0;
+    }
+    this.rejectStats.set(symbol, rs);
 
     // Circuit breaker: refuse a jump larger than the configured deviation limit
     // unless it persists for two consecutive rounds.
@@ -70,6 +86,7 @@ export class FeedEngine {
       if (jumpPct > this.config.maxJumpPct && !previous.pendingJump) {
         this.state.set(symbol, { ...previous, pendingJump: true, lastAttemptAt: ts, lastError: "jump_guard" });
         console.warn(`[feed] ${symbol} jump ${jumpPct.toFixed(2)}% held for confirmation`);
+        this.#alert(`breaker:${symbol}`, "critical", `${symbol} circuit breaker tripped (${jumpPct.toFixed(2)}% jump)`, { previous: previous.price, candidate: agg.price });
         return;
       }
     }
@@ -97,6 +114,14 @@ export class FeedEngine {
 
   async pollAll() {
     await Promise.all(this.config.symbols.map((s) => this.pollSymbol(s)));
+    for (const f of this.all()) {
+      if (f.stale && f.price != null)
+        this.#alert(`stale:${f.symbol}`, "warning", `${f.symbol} feed is stale (${Math.round(f.ageMs / 1000)}s old)`, { ageMs: f.ageMs });
+    }
+  }
+
+  #alert(key, severity, title, detail) {
+    this.alerter?.notify({ key, severity, title, detail });
   }
 
   get(symbol) {

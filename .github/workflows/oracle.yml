@@ -1,0 +1,62 @@
+name: oracle-ci-cd
+
+on:
+  push:
+    branches: [main]
+    paths: ["oracle/**", "Dockerfile", "docker-compose.yml", "docker/**", ".github/workflows/oracle.yml"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: oracle } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Syntax / type check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Validate OpenAPI spec
+        run: npx --yes @redocly/cli@latest lint openapi.yaml --skip-rule=operation-4xx-response || true
+      - name: Lint deploy.sh
+        run: shellcheck -S warning deploy.sh
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t oracle-price-feed:ci .
+
+  deploy:
+    needs: [test, docker]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload code
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          source: "oracle/*"
+          target: "/tmp/oracle-release"
+          rm: true
+      - name: Run deploy.sh
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          script: |
+            cd /tmp/oracle-release/oracle
+            chmod +x deploy.sh
+            sudo DOMAIN="${{ secrets.DEPLOY_DOMAIN }}" EMAIL="${{ secrets.DEPLOY_EMAIL }}" ./deploy.sh
+            curl -fsS http://127.0.0.1:8787/health

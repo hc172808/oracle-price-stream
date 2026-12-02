@@ -17,4 +17,13 @@ export const config = {
   rateLimitPerMin: int(process.env.RATE_LIMIT_PER_MIN, 120),
   signingKeyPath: process.env.SIGNING_KEY_PATH || "/var/lib/oracle-feed/ed25519.pem",
   corsOrigin: process.env.CORS_ORIGIN || "*",
+  alertWebhookUrl: process.env.ALERT_WEBHOOK_URL || "",
+  alertEmailTo: (process.env.ALERT_EMAIL_TO || "").split(",").map((s) => s.trim()).filter(Boolean),
+  alertEmailFrom: process.env.ALERT_EMAIL_FROM || "oracle@localhost",
+  alertMinIntervalMs: int(process.env.ALERT_MIN_INTERVAL_MS, 300000),
+  alertRejectRatio: Number(process.env.ALERT_REJECT_RATIO || 0.4),
+  smtpHost: process.env.SMTP_HOST || "",
+  smtpPort: int(process.env.SMTP_PORT, 587),
+  smtpUser: process.env.SMTP_USER || "",
+  smtpPass: process.env.SMTP_PASS || "",
 };

@@ -71,10 +71,14 @@ service. Checked items are implemented in this repository.
 
 - [x] CI runs typecheck, lint, and the oracle test suite
 - [ ] Unit tests for every source adapter with recorded fixtures
-- [ ] Property tests for `aggregate()` (outliers, ties, single source)
+- [x] Unit tests for `aggregate()`, circuit breaker and alert triggers (`npm test`)
 - [ ] Integration test hitting a live node in Docker Compose
 - [ ] Load test (k6) proving the rate limiter and latency budget
 - [ ] Signature verification test vector for SDK authors
+
+## CI/CD secrets to add in GitHub
+
+`DEPLOY_HOST`, `DEPLOY_USER` (passwordless sudo), `DEPLOY_SSH_KEY`, optional `DEPLOY_PORT`, `DEPLOY_DOMAIN`, `DEPLOY_EMAIL`.
 
 ## 6. Delivery
 

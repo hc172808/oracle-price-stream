@@ -4,11 +4,16 @@
 import http from "node:http";
 import { config } from "./config.js";
 import { FeedEngine } from "./feed.js";
+import { readFileSync } from "node:fs";
+import { Alerter } from "./alerts.js";
 import { initSigner, getPublicKey } from "./signer.js";
 
 initSigner(config.signingKeyPath);
 
-const engine = new FeedEngine(config);
+const alerter = new Alerter(config);
+const engine = new FeedEngine(config, alerter);
+const specYaml = (() => { try { return readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"); } catch { return ""; } })();
+const docsHtml = `<!doctype html><html><head><title>Oracle API</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"></head><body><div id="ui"></div><script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:"/openapi.yaml",dom_id:"#ui"})</script></body></html>`;
 engine.start();
 
 // --- simple in-memory rate limiter ------------------------------------------
@@ -77,6 +82,16 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/plain; version=0.0.4" });
     return res.end(prometheus());
   }
+
+  if (path === "/openapi.yaml") {
+    res.writeHead(200, { "content-type": "application/yaml", "access-control-allow-origin": config.corsOrigin });
+    return res.end(specYaml);
+  }
+  if (path === "/docs") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(docsHtml);
+  }
+  if (path === "/v1/alerts" && authorized(req)) return send(res, 200, { alerts: alerter.recent(50) });
 
   if (path === "/pubkey") return send(res, 200, { algorithm: "ed25519", publicKey: getPublicKey() });
 

@@ -8,6 +8,8 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/server.js && for f in src/*.js; do node --check $f; done",
     "dev": "SIGNING_KEY_PATH=./.data/ed25519.pem node --watch src/server.js"
   }
 }
