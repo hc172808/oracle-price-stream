@@ -84,7 +84,8 @@ service. Checked items are implemented in this repository.
 
 - [x] `deploy.sh` for Ubuntu 22.04/24.04 and Debian 12 (nginx + TLS + ufw)
 - [x] `deploy.sh` clones the repo when the application files are not next to it
-      (`REPO_URL` / `REPO_REF` / `REPO_DIR`, or `DEPLOY_FROM_GIT=1`)
+      (default `https://github.com/hc172808/oracle-price-stream.git`;
+      `REPO_URL` / `REPO_REF` / `REPO_DIR` / `REPO_TOKEN`, or `DEPLOY_FROM_GIT=1`)
 - [x] Docker + docker-compose deployment path
 - [ ] Container images published to GHCR on tag
 - [ ] Terraform/Ansible module for fleet provisioning

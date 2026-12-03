@@ -10,13 +10,19 @@
 #        EMAIL=ops@example.com ./deploy.sh # + nginx vhost + Let's Encrypt TLS
 #
 # If the application files are not next to this script (standalone deploy.sh, or
-# `curl ... | sudo bash`), it clones them from git first:
+# `curl ... | sudo bash`), it clones them from git first. The default clone
+# source is https://github.com/hc172808/oracle-price-stream.git, so this works
+# as-is:
 #
-#   sudo REPO_URL=https://github.com/your-org/oracle-price-feed.git ./deploy.sh
+#   sudo ./deploy.sh
+#
+# For a private repo, pass a read-only GitHub token:
+#
+#   sudo REPO_TOKEN=github_pat_xxx ./deploy.sh
 #
 # Env overrides: APP_USER APP_DIR PORT SYMBOLS API_KEYS NODE_MAJOR SKIP_NGINX
 #                SKIP_FIREWALL DOMAIN EMAIL
-#                REPO_URL REPO_REF REPO_DIR DEPLOY_FROM_GIT
+#                REPO_URL REPO_REF REPO_DIR REPO_TOKEN DEPLOY_FROM_GIT
 # =============================================================================
 set -Eeuo pipefail
 
@@ -35,9 +41,12 @@ SKIP_NGINX="${SKIP_NGINX:-0}"
 SKIP_FIREWALL="${SKIP_FIREWALL:-0}"
 
 # Clone source, used when the application files are not next to this script.
-REPO_URL="${REPO_URL:-https://github.com/your-org/oracle-price-feed.git}"
+REPO_URL="${REPO_URL:-https://github.com/hc172808/oracle-price-stream.git}"
 REPO_REF="${REPO_REF:-main}"
 REPO_DIR="${REPO_DIR:-/opt/${APP_NAME}-src}"
+# Optional: a read-only GitHub token (fine-grained PAT with Contents: Read) for
+# private repos. Used only for the clone/fetch, never written to disk.
+REPO_TOKEN="${REPO_TOKEN:-}"
 DEPLOY_FROM_GIT="${DEPLOY_FROM_GIT:-0}"
 
 # Directory this script lives in. Tolerates `curl ... | sudo bash`, where there
@@ -121,17 +130,30 @@ fi
 if [[ -z "$SRC_DIR" ]]; then
   command -v git >/dev/null 2>&1 || die "git is required to clone $REPO_URL"
   [[ -n "$REPO_URL" ]] || die "no local application files and REPO_URL is empty"
+
+  # Private repo: inject REPO_TOKEN into the URL for this one clone/fetch, then
+  # point the remote back at the clean URL so the token never lands in .git/config.
+  CLONE_URL="$REPO_URL"
+  if [[ -n "$REPO_TOKEN" ]]; then
+    if [[ "$REPO_URL" == https://* ]]; then
+      CLONE_URL="https://x-access-token:${REPO_TOKEN}@${REPO_URL#https://}"
+    else
+      warn "REPO_TOKEN is set but REPO_URL is not https:// — cloning without it"
+    fi
+  fi
+
   install -d -m 0755 "$(dirname "$REPO_DIR")"
   if [[ -d "$REPO_DIR/.git" ]]; then
     log "updating existing clone in $REPO_DIR"
-    git -C "$REPO_DIR" fetch --depth 1 origin "$REPO_REF" >/dev/null
+    git -C "$REPO_DIR" fetch --depth 1 "$CLONE_URL" "$REPO_REF" >/dev/null
     git -C "$REPO_DIR" reset --hard --quiet FETCH_HEAD
     git -C "$REPO_DIR" clean -fdq >/dev/null
   else
     [[ -e "$REPO_DIR" ]] && die "$REPO_DIR exists but is not a git clone — remove it or set REPO_DIR"
     log "cloning $REPO_URL ($REPO_REF) into $REPO_DIR"
-    git clone --depth 1 --branch "$REPO_REF" "$REPO_URL" "$REPO_DIR" >/dev/null
+    git clone --depth 1 --branch "$REPO_REF" "$CLONE_URL" "$REPO_DIR" >/dev/null
   fi
+  git -C "$REPO_DIR" remote set-url origin "$REPO_URL" 2>/dev/null || true
   # The app lives in oracle/ inside the repo; fall back to the repo root.
   if has_source "$REPO_DIR/oracle"; then
     SRC_DIR="$REPO_DIR/oracle"
@@ -186,7 +208,7 @@ log "installing systemd unit"
 cat >"/etc/systemd/system/${APP_NAME}.service" <<EOF
 [Unit]
 Description=Oracle Price Feed server
-Documentation=https://github.com/your-org/oracle-price-feed
+Documentation=https://github.com/hc172808/oracle-price-stream
 After=network-online.target
 Wants=network-online.target
 

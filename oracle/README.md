@@ -37,15 +37,18 @@ the health endpoint before reporting success.
 
 If `deploy.sh` is run on its own, without the application files next to it (for
 example `curl ... | sudo bash`, or a copied-out script), it clones the repo
-first and deploys from that clone:
+first and deploys from that clone. The default clone source is your repo:
 
 ```bash
-sudo REPO_URL=https://github.com/your-org/oracle-price-feed.git \
-     REPO_REF=main ./deploy.sh
+sudo ./deploy.sh                                   # https://github.com/hc172808/oracle-price-stream.git
+sudo REPO_REF=v1.2.0 ./deploy.sh                   # a tag instead of main
+sudo REPO_TOKEN=github_pat_xxx ./deploy.sh         # private repo
 ```
 
 The clone lands in `/opt/oracle-feed-src` and is fetched + reset on later runs,
 so re-deploying from git always picks up the latest commit of `REPO_REF`.
+`REPO_TOKEN` is a read-only GitHub token (fine-grained PAT with `Contents: Read`)
+used only for the clone; it is not written to the clone's git config.
 
 Useful overrides:
 
@@ -57,9 +60,10 @@ Useful overrides:
 | `SKIP_NGINX` | `0` | Set `1` to run bare on `PORT` |
 | `SKIP_FIREWALL` | `0` | Set `1` to leave ufw alone |
 | `NODE_MAJOR` | `20` | Node.js major version |
-| `REPO_URL` | upstream repo | Clone source when files are missing |
+| `REPO_URL` | `https://github.com/hc172808/oracle-price-stream.git` | Clone source when files are missing |
 | `REPO_REF` | `main` | Branch or tag to clone |
 | `REPO_DIR` | `/opt/oracle-feed-src` | Where the clone lives |
+| `REPO_TOKEN` | empty | Read-only GitHub token for a private repo |
 | `DEPLOY_FROM_GIT` | `0` | Set `1` to ignore local files and clone anyway |
 
 ## API

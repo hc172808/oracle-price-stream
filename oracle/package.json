@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "description": "Multi-source aggregated oracle price feed server (zero dependencies)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hc172808/oracle-price-stream.git"
+  },
   "main": "src/server.js",
   "engines": { "node": ">=20" },
   "scripts": {
