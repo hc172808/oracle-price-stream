@@ -35,6 +35,18 @@ locked-down `oracle` system user, installs a hardened systemd unit, configures
 nginx with rate limiting, opens the firewall, sets up logrotate, and waits for
 the health endpoint before reporting success.
 
+If `deploy.sh` is run on its own, without the application files next to it (for
+example `curl ... | sudo bash`, or a copied-out script), it clones the repo
+first and deploys from that clone:
+
+```bash
+sudo REPO_URL=https://github.com/your-org/oracle-price-feed.git \
+     REPO_REF=main ./deploy.sh
+```
+
+The clone lands in `/opt/oracle-feed-src` and is fetched + reset on later runs,
+so re-deploying from git always picks up the latest commit of `REPO_REF`.
+
 Useful overrides:
 
 | Variable | Default | Purpose |
@@ -45,6 +57,10 @@ Useful overrides:
 | `SKIP_NGINX` | `0` | Set `1` to run bare on `PORT` |
 | `SKIP_FIREWALL` | `0` | Set `1` to leave ufw alone |
 | `NODE_MAJOR` | `20` | Node.js major version |
+| `REPO_URL` | upstream repo | Clone source when files are missing |
+| `REPO_REF` | `main` | Branch or tag to clone |
+| `REPO_DIR` | `/opt/oracle-feed-src` | Where the clone lives |
+| `DEPLOY_FROM_GIT` | `0` | Set `1` to ignore local files and clone anyway |
 
 ## API
 

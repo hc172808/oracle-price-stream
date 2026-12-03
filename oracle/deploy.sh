@@ -9,8 +9,14 @@
 #   sudo DOMAIN=oracle.example.com \
 #        EMAIL=ops@example.com ./deploy.sh # + nginx vhost + Let's Encrypt TLS
 #
+# If the application files are not next to this script (standalone deploy.sh, or
+# `curl ... | sudo bash`), it clones them from git first:
+#
+#   sudo REPO_URL=https://github.com/your-org/oracle-price-feed.git ./deploy.sh
+#
 # Env overrides: APP_USER APP_DIR PORT SYMBOLS API_KEYS NODE_MAJOR SKIP_NGINX
 #                SKIP_FIREWALL DOMAIN EMAIL
+#                REPO_URL REPO_REF REPO_DIR DEPLOY_FROM_GIT
 # =============================================================================
 set -Eeuo pipefail
 
@@ -27,7 +33,19 @@ DOMAIN="${DOMAIN:-}"
 EMAIL="${EMAIL:-}"
 SKIP_NGINX="${SKIP_NGINX:-0}"
 SKIP_FIREWALL="${SKIP_FIREWALL:-0}"
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Clone source, used when the application files are not next to this script.
+REPO_URL="${REPO_URL:-https://github.com/your-org/oracle-price-feed.git}"
+REPO_REF="${REPO_REF:-main}"
+REPO_DIR="${REPO_DIR:-/opt/${APP_NAME}-src}"
+DEPLOY_FROM_GIT="${DEPLOY_FROM_GIT:-0}"
+
+# Directory this script lives in. Tolerates `curl ... | sudo bash`, where there
+# is no script file on disk to point at.
+SRC_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" != "bash" && "${BASH_SOURCE[0]}" != "main" ]]; then
+  SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+fi
 
 log()  { printf '\033[1;36m[deploy]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warn]\033[0m %s\n' "$*"; }
@@ -52,9 +70,9 @@ log "installing base packages"
 if [[ $PKG == apt ]]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq curl ca-certificates gnupg rsync jq >/dev/null
+  apt-get install -y -qq curl ca-certificates gnupg rsync jq git >/dev/null
 else
-  dnf install -y -q curl ca-certificates gnupg2 rsync jq >/dev/null
+  dnf install -y -q curl ca-certificates gnupg2 rsync jq git >/dev/null
 fi
 
 # -------------------------------------------------------------------- 3. node
@@ -85,11 +103,52 @@ install -d -o "$APP_USER" -g "$APP_USER" -m 0755 "$APP_DIR"
 install -d -o "$APP_USER" -g "$APP_USER" -m 0750 "$DATA_DIR"
 
 # ------------------------------------------------------------------- 5. code
+# Three ways in: a git checkout, an uploaded copy of oracle/, or a lone
+# deploy.sh. In the last case the application files are not on disk, so clone
+# them from git before syncing.
+has_source() { [[ -n "$1" && -f "$1/src/server.js" ]]; }
+
+if [[ "$DEPLOY_FROM_GIT" == "1" ]]; then
+  log "DEPLOY_FROM_GIT=1 — ignoring local files, cloning from $REPO_URL"
+  SRC_DIR=""
+elif has_source "$SRC_DIR"; then
+  log "using application files from $SRC_DIR"
+else
+  log "application files not found next to deploy.sh — cloning from git"
+  SRC_DIR=""
+fi
+
+if [[ -z "$SRC_DIR" ]]; then
+  command -v git >/dev/null 2>&1 || die "git is required to clone $REPO_URL"
+  [[ -n "$REPO_URL" ]] || die "no local application files and REPO_URL is empty"
+  install -d -m 0755 "$(dirname "$REPO_DIR")"
+  if [[ -d "$REPO_DIR/.git" ]]; then
+    log "updating existing clone in $REPO_DIR"
+    git -C "$REPO_DIR" fetch --depth 1 origin "$REPO_REF" >/dev/null
+    git -C "$REPO_DIR" reset --hard --quiet FETCH_HEAD
+    git -C "$REPO_DIR" clean -fdq >/dev/null
+  else
+    [[ -e "$REPO_DIR" ]] && die "$REPO_DIR exists but is not a git clone — remove it or set REPO_DIR"
+    log "cloning $REPO_URL ($REPO_REF) into $REPO_DIR"
+    git clone --depth 1 --branch "$REPO_REF" "$REPO_URL" "$REPO_DIR" >/dev/null
+  fi
+  # The app lives in oracle/ inside the repo; fall back to the repo root.
+  if has_source "$REPO_DIR/oracle"; then
+    SRC_DIR="$REPO_DIR/oracle"
+  elif has_source "$REPO_DIR"; then
+    SRC_DIR="$REPO_DIR"
+  else
+    die "cloned repo has no src/server.js — fix REPO_URL/REPO_REF or set REPO_DIR"
+  fi
+  log "using cloned source at $SRC_DIR"
+fi
+
 log "syncing application to $APP_DIR"
 rsync -a --delete \
   --exclude '.git' --exclude 'node_modules' --exclude '.data' --exclude 'deploy.sh' \
   "$SRC_DIR/" "$APP_DIR/"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+has_source "$APP_DIR" || die "$APP_DIR/src/server.js missing after sync — check REPO_URL/REPO_DIR"
 
 # The server has zero runtime dependencies; this is a no-op unless you add any.
 if [[ -f "$APP_DIR/package-lock.json" ]]; then
@@ -172,7 +231,7 @@ systemctl restart "${APP_NAME}.service"
 # -------------------------------------------------------------- 8. healthcheck
 log "waiting for health endpoint"
 HEALTHY=0
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then HEALTHY=1; break; fi
   sleep 1
 done
