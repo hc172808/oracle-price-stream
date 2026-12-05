@@ -19,6 +19,9 @@ services:
       RATE_LIMIT_PER_MIN: "120"
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       SIGNING_KEY_PATH: /var/lib/oracle-feed/ed25519.pem
+      CUSTOMERS_PATH: /var/lib/oracle-feed/customers.json
+      REQUIRE_API_KEY: ${REQUIRE_API_KEY:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
       ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-oracle@localhost}

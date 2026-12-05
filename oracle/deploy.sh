@@ -197,6 +197,13 @@ RATE_LIMIT_PER_MIN=120
 CORS_ORIGIN=*
 SIGNING_KEY_PATH=${DATA_DIR}/ed25519.pem
 
+# Customers — manage with: sudo -u ${APP_USER} node ${APP_DIR}/bin/oracle-keys.js
+CUSTOMERS_PATH=${DATA_DIR}/customers.json
+# 1 = every data request needs a key; empty = anonymous allowed at per-IP limit
+REQUIRE_API_KEY=
+# Long random token for /admin/* (openssl rand -hex 32); empty disables admin API
+ADMIN_TOKEN=
+
 # Alerts — fill in, then: systemctl restart oracle-feed
 ALERT_WEBHOOK_URL=
 ALERT_EMAIL_TO=
@@ -230,6 +237,7 @@ Group=${APP_USER}
 WorkingDirectory=${APP_DIR}
 EnvironmentFile=${ENV_FILE}
 ExecStart=/usr/bin/env node ${APP_DIR}/src/server.js
+ExecReload=/bin/kill -HUP \$MAINPID
 Restart=always
 RestartSec=3
 StartLimitBurst=0

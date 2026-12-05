@@ -39,7 +39,7 @@ service. Checked items are implemented in this repository.
 - [ ] WebSocket / SSE stream (`/v1/stream`) for push updates
 - [ ] gRPC surface for low-latency internal consumers
 - [ ] API versioning policy + deprecation headers
-- [ ] Per-key quotas and usage metering (billing-ready)
+- [x] Customer API keys, per-customer quotas and usage metering (`bin/oracle-keys.js`, `/admin/*`, `/v1/usage`)
 
 ## 3. Security
 
@@ -62,7 +62,7 @@ service. Checked items are implemented in this repository.
 - [ ] Grafana dashboard JSON committed to the repo
 - [ ] Multi-node deployment with HAProxy/anycast and quorum reads
 - [ ] Automated backups of the signing key and history to object storage
-- [ ] Runbooks: source outage, key compromise, bad price published
+- [x] Security + operations guide with incident steps (`oracle/OPERATIONS.md`)
 - [ ] On-call rotation + PagerDuty/Opsgenie routing for critical alerts
 - [ ] Chaos test: kill sources, assert breaker + alert behaviour
 - [ ] Published SLO (99.9% availability, <30s data age) and status page
@@ -95,7 +95,7 @@ service. Checked items are implemented in this repository.
 ## 7. Product / commercial
 
 - [ ] Landing page pricing tiers (free public feed, paid signed feed, enterprise)
-- [ ] Self-serve API key issuance + dashboard
+- [ ] Self-serve API key signup + customer dashboard (operator CLI + admin API done)
 - [ ] Usage-based billing (Stripe) and invoicing
 - [ ] Uptime/accuracy report published monthly
 - [ ] Legal: terms of service, data licensing from exchanges, DPA
@@ -120,3 +120,6 @@ service. Checked items are implemented in this repository.
 | `SMTP_USER` / `SMTP_PASS` | empty | SMTP auth |
 | `ALERT_MIN_INTERVAL_MS` | `300000` | per-alert cooldown |
 | `ALERT_REJECT_RATE_PCT` | `40` | outlier-rejection alert threshold |
+| `CUSTOMERS_PATH` | `/var/lib/oracle-feed/customers.json` | customer + hashed key store |
+| `REQUIRE_API_KEY` | empty | `1` = no anonymous access |
+| `ADMIN_TOKEN` | empty | bearer token for `/admin/*`; empty = admin API off |

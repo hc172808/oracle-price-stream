@@ -8,3 +8,8 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Oracle rules
+- Customer API keys are stored only as SHA-256 hashes in `customers.json`; plaintext is returned once. Why: a leaked data file must not leak keys.
+- Customer limits live in `oracle/src/customers.js` `PLANS`; `0` means unlimited. Why: one place for plan definitions shared by CLI, admin API and tests.
+- Operators change customers via CLI then `systemctl reload` (SIGHUP flushes usage, re-reads file). Why: no restart, no lost counts.

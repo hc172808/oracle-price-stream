@@ -21,7 +21,11 @@ export class CustomerStore {
     this.data = { customers: [] };
     this.minute = new Map(); // customerId -> { count, reset }
     this.dirty = false;
-    if (path && existsSync(path)) this.data = JSON.parse(readFileSync(path, "utf8"));
+    this.reload();
+  }
+
+  reload() {
+    if (this.path && existsSync(this.path)) this.data = JSON.parse(readFileSync(this.path, "utf8"));
   }
 
   get count() { return this.data.customers.length; }

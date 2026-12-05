@@ -150,8 +150,68 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/usage:
+    get:
+      summary: Usage and limits for the calling customer key
+      operationId: getUsage
+      security: [{ ApiKeyHeader: [] }, { ApiKeyQuery: [] }]
+      responses:
+        "200":
+          description: Plan, limits and current counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  customer: { type: string }
+                  plan: { type: string, enum: [free, pro, enterprise] }
+                  limits: { type: object, properties: { perMinute: { type: integer }, perDay: { type: integer }, perMonth: { type: integer } } }
+                  usage: { type: object, properties: { dayCount: { type: integer }, monthCount: { type: integer }, total: { type: integer }, minuteCount: { type: integer }, lastUsedAt: { type: [integer, "null"] } } }
+        "400": { description: Not called with a customer key }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /admin/customers:
+    get:
+      summary: List customers (admin)
+      operationId: adminListCustomers
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Customers }, "401": { $ref: "#/components/responses/Unauthorized" } }
+    post:
+      summary: Create customer and first API key (admin). Key is returned once.
+      operationId: adminCreateCustomer
+      security: [{ AdminBearer: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                email: { type: string }
+                plan: { type: string, enum: [free, pro, enterprise] }
+                limits: { type: object }
+                symbols: { type: array, items: { type: string } }
+      responses: { "201": { description: Created; contains apiKey }, "400": { description: Invalid input } }
+  /admin/customers/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get: { summary: Customer details and usage (admin), operationId: adminGetCustomer, security: [{ AdminBearer: [] }], responses: { "200": { description: Customer }, "404": { description: Not found } } }
+    patch: { summary: Update plan, limits, symbols or disabled (admin), operationId: adminUpdateCustomer, security: [{ AdminBearer: [] }], requestBody: { content: { application/json: { schema: { type: object } } } }, responses: { "200": { description: Updated } } }
+    delete: { summary: Delete customer (admin), operationId: adminDeleteCustomer, security: [{ AdminBearer: [] }], responses: { "200": { description: Deleted } } }
+  /admin/customers/{id}/keys:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post: { summary: Issue another key (admin). Returned once., operationId: adminIssueKey, security: [{ AdminBearer: [] }], responses: { "201": { description: Key issued } } }
+  /admin/customers/{id}/keys/{keyId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: keyId, in: path, required: true, schema: { type: string } }
+    delete: { summary: Revoke a key (admin), operationId: adminRevokeKey, security: [{ AdminBearer: [] }], responses: { "200": { description: Revoked } } }
 components:
   securitySchemes:
+    AdminBearer:
+      type: http
+      scheme: bearer
+      description: ADMIN_TOKEN from /etc/oracle-feed.env
     ApiKeyHeader:
       type: apiKey
       in: header

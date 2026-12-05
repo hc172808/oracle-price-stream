@@ -7,6 +7,7 @@ RUN apk add --no-cache curl tini \
 WORKDIR /app
 COPY oracle/package.json ./package.json
 COPY oracle/src ./src
+COPY oracle/bin ./bin
 COPY oracle/openapi.yaml ./openapi.yaml
 
 RUN mkdir -p /var/lib/oracle-feed && chown -R oracle:oracle /app /var/lib/oracle-feed

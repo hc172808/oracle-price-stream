@@ -132,3 +132,4 @@ sudo nano /etc/oracle-feed.env && sudo systemctl restart oracle-feed
 
 Back up `/var/lib/oracle-feed/ed25519.pem` — losing it rotates the identity that
 downstream consumers pin.
+- [Operations guide](oracle/OPERATIONS.md) — keys, limits, security, incidents
