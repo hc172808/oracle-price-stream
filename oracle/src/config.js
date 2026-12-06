@@ -13,6 +13,7 @@ export const config = {
   maxDeviationPct: int(process.env.MAX_DEVIATION_PCT, 5),
   maxJumpPct: int(process.env.MAX_JUMP_PCT, 10),
   historySize: int(process.env.HISTORY_SIZE, 720),
+  historyPath: process.env.HISTORY_PATH || "/var/lib/oracle-feed/history.json",
   apiKeys: (process.env.API_KEYS || "").split(",").map((s) => s.trim()).filter(Boolean),
   rateLimitPerMin: int(process.env.RATE_LIMIT_PER_MIN, 120),
   signingKeyPath: process.env.SIGNING_KEY_PATH || "/var/lib/oracle-feed/ed25519.pem",

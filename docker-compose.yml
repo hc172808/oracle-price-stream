@@ -15,6 +15,7 @@ services:
       MAX_DEVIATION_PCT: "5"
       MAX_JUMP_PCT: "10"
       HISTORY_SIZE: "720"
+      HISTORY_PATH: /var/lib/oracle-feed/history.json
       API_KEYS: ${API_KEYS:-}
       RATE_LIMIT_PER_MIN: "120"
       CORS_ORIGIN: ${CORS_ORIGIN:-*}

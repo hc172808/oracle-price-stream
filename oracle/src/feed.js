@@ -3,6 +3,7 @@
 import { sources } from "./sources.js";
 import { aggregate } from "./aggregate.js";
 import { signPayload } from "./signer.js";
+import { HistoryStore } from "./history.js";
 
 export class FeedEngine {
   constructor(config, alerter = null, srcs = sources) {
@@ -11,7 +12,8 @@ export class FeedEngine {
     this.sources = srcs;
     this.rejectStats = new Map(); // symbol -> {rounds, rejected}
     this.state = new Map(); // symbol -> latest report
-    this.history = new Map(); // symbol -> [{ts, price}]
+    this.historyStore = new HistoryStore(config.historyPath, config.symbols, config.historySize);
+    this.history = this.historyStore.points; // restored history is not a fresh signed report
     this.sourceHealth = new Map(); // sourceId -> {ok, fail, lastError, lastLatencyMs}
     this.round = 0;
     this.timer = null;
@@ -106,10 +108,12 @@ export class FeedEngine {
     const report = { ...body, pendingJump: false, stale: false, signature: signPayload(body) };
     this.state.set(symbol, report);
 
-    const hist = this.history.get(symbol) ?? [];
-    hist.push({ ts, price: body.price });
-    while (hist.length > this.config.historySize) hist.shift();
-    this.history.set(symbol, hist);
+    try {
+      this.historyStore.append(symbol, { ts, price: body.price });
+    } catch (err) {
+      console.error("[feed] history save failed", err.message);
+      this.#alert("history:storage", "critical", "Price history could not be saved", { reason: err.message });
+    }
   }
 
   async pollAll() {
@@ -143,7 +147,8 @@ export class FeedEngine {
     const feeds = this.all();
     const healthy = feeds.filter((f) => f.price != null && !f.stale).length;
     return {
-      status: healthy === this.config.symbols.length ? "healthy" : healthy > 0 ? "degraded" : "down",
+      status: healthy === this.config.symbols.length && !this.historyStore.lastError ? "healthy" : healthy > 0 ? "degraded" : "down",
+      historyPersistence: this.historyStore.health(),
       feeds: this.config.symbols.length,
       healthyFeeds: healthy,
       round: this.round,
