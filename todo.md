@@ -32,6 +32,7 @@ service. Checked items are implemented in this repository.
 
 ## 2. API & clients
 
+- [x] Asset dashboard showing all returned pairs, names, crypto types, prices, source counts, confidence and freshness, with customer-key connection, search and refresh
 - [x] REST endpoints: `/health`, `/metrics`, `/pubkey`, `/v1/prices`,
       `/v1/price/:symbol`, `/v1/history/:symbol`
 - [x] OpenAPI 3.1 spec + Swagger UI

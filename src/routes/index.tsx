@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { AssetDashboard } from "@/components/asset-dashboard";
 import {
   Activity,
-  ArrowDownRight,
-  ArrowUpRight,
   CheckCircle2,
   Copy,
   KeyRound,
@@ -11,24 +11,22 @@ import {
   RadioTower,
   ServerCog,
   ShieldCheck,
-  Terminal,
-  XCircle,
 } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Oracle Price Feed — Self-Hosted Aggregated Price Oracle" },
+      { title: "Oracle Price Feed — Asset Prices & Feed Status" },
       {
         name: "description",
         content:
-          "Deploy a signed, multi-source crypto price oracle on Ubuntu 22.04 in one command. Median aggregation, outlier rejection, Ed25519 reports, Prometheus metrics.",
+          "View every tracked cryptocurrency asset, price, type, confidence and freshness from your own signed Oracle Price Feed.",
       },
-      { property: "og:title", content: "Oracle Price Feed — Self-Hosted Aggregated Price Oracle" },
+      { property: "og:title", content: "Oracle Price Feed — Asset Prices & Feed Status" },
       {
         property: "og:description",
         content:
-          "One-command deploy of a hardened price oracle: five exchange sources, MAD outlier rejection, Ed25519-signed reports, systemd + nginx + TLS.",
+          "Monitor your oracle’s asset prices and feed quality, connect with a customer key, and filter every tracked asset.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -36,19 +34,6 @@ export const Route = createFileRoute("/")({
   }),
   component: Index,
 });
-
-type Feed = {
-  symbol: string;
-  price: number | null;
-  confidence?: number;
-  spreadPct?: number;
-  sources?: string[];
-  rejected?: string[];
-  round?: number;
-  ageMs?: number;
-  stale?: boolean;
-  signature?: string | null;
-};
 
 const SOURCES = ["coinbase", "kraken", "binance", "bitstamp", "okx"];
 
@@ -99,7 +84,7 @@ const DEPLOY_CMD = "sudo DOMAIN=oracle.example.com EMAIL=ops@example.com ./deplo
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <button
+    <Button
       type="button"
       aria-label={label}
       onClick={() => {
@@ -111,7 +96,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
     >
       {copied ? <CheckCircle2 className="size-3.5" /> : <Copy className="size-3.5" />}
       {copied ? "copied" : "copy"}
-    </button>
+    </Button>
   );
 }
 
@@ -125,167 +110,23 @@ function StatusDot({ tone }: { tone: "signal" | "warn" | "destructive" | "muted"
   return <span className={`size-2 rounded-full ${map[tone]} animate-pulse-dot`} />;
 }
 
-function LiveConsole() {
-  const [url, setUrl] = useState("http://localhost:8787");
-  const [feeds, setFeeds] = useState<Feed[]>([]);
-  const [health, setHealth] = useState<Record<string, unknown> | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [auto, setAuto] = useState(false);
-
-  const probe = useCallback(async () => {
-    const base = url.replace(/\/+$/, "");
-    setLoading(true);
-    try {
-      const [p, h] = await Promise.all([
-        fetch(`${base}/v1/prices`).then((r) => r.json()),
-        fetch(`${base}/health`).then((r) => r.json()),
-      ]);
-      setFeeds(p.prices ?? []);
-      setHealth(h);
-      setError(null);
-    } catch {
-      setError("Could not reach that endpoint. Check the URL, CORS_ORIGIN and that the service is running.");
-      setFeeds([]);
-      setHealth(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [url]);
-
-  useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(probe, 10000);
-    return () => clearInterval(id);
-  }, [auto, probe]);
-
-  const status = (health?.["status"] as string) ?? null;
-
-  return (
-    <div className="panel overflow-hidden">
-      <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
-        <Terminal className="size-4 text-primary" />
-        <h3 className="font-mono text-sm font-medium tracking-tight">live console</h3>
-        <div className="ml-auto flex items-center gap-2 font-mono text-xs text-muted-foreground">
-          <StatusDot
-            tone={status === "healthy" ? "signal" : status === "degraded" ? "warn" : error ? "destructive" : "muted"}
-          />
-          {status ?? (error ? "unreachable" : "idle")}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 px-5 py-4 sm:flex-row">
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          spellCheck={false}
-          aria-label="Oracle base URL"
-          placeholder="https://oracle.example.com"
-          className="min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-2 font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
-        />
-        <button
-          onClick={probe}
-          disabled={loading}
-          className="rounded-md bg-primary px-4 py-2 font-mono text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-        >
-          {loading ? "probing…" : "probe"}
-        </button>
-        <button
-          onClick={() => setAuto((a) => !a)}
-          className={`rounded-md border px-4 py-2 font-mono text-sm transition-colors ${
-            auto ? "border-signal text-signal" : "border-border text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {auto ? "auto 10s ●" : "auto 10s"}
-        </button>
-      </div>
-
-      {error && (
-        <p className="flex items-start gap-2 border-t border-border px-5 py-4 font-mono text-xs text-destructive">
-          <XCircle className="mt-0.5 size-3.5 shrink-0" />
-          {error}
-        </p>
-      )}
-
-      {feeds.length > 0 && (
-        <div className="divide-y divide-border border-t border-border">
-          {feeds.map((f) => (
-            <div key={f.symbol} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-3.5">
-              <span className="font-mono text-sm font-medium">{f.symbol}</span>
-              <span className="font-mono text-lg tabular-nums text-primary">
-                {f.price == null ? "—" : f.price.toLocaleString(undefined, { maximumFractionDigits: 4 })}
-              </span>
-              <span className="font-mono text-xs text-muted-foreground">
-                conf {((f.confidence ?? 0) * 100).toFixed(1)}% · spread {(f.spreadPct ?? 0).toFixed(3)}% ·{" "}
-                {f.sources?.length ?? 0}/{SOURCES.length} src · {Math.round((f.ageMs ?? 0) / 1000)}s
-              </span>
-              <span
-                className={`ml-auto inline-flex items-center gap-1 font-mono text-xs ${
-                  f.stale ? "text-warn" : "text-signal"
-                }`}
-              >
-                {f.stale ? <ArrowDownRight className="size-3.5" /> : <ArrowUpRight className="size-3.5" />}
-                {f.stale ? "stale" : "fresh"}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Index() {
   return (
     <main className="min-h-screen bg-background text-foreground">
-      {/* Hero */}
-      <section className="grid-backdrop border-b border-border">
-        <div className="mx-auto max-w-5xl px-5 py-20 sm:py-28">
-          <p className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 font-mono text-xs text-muted-foreground">
-            <StatusDot tone="signal" />
-            v1.0.0 · zero runtime dependencies
-          </p>
-          <h1 className="mt-6 text-4xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">
-            <span className="text-signal-gradient">Oracle Price Feed</span>
-            <br />
-            infrastructure, deployed in one command.
-          </h1>
-          <p className="mt-6 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-            A self-hosted price oracle that polls five exchanges, rejects outliers, signs every report
-            with Ed25519 and serves it over a hardened HTTP API with Prometheus metrics. Ships with a
-            <span className="font-mono text-foreground"> deploy.sh</span> that provisions Ubuntu 22.04,
-            24.04, Debian 12 and any systemd distro with apt or dnf.
-          </p>
-
-          <div className="mt-8 max-w-2xl panel">
-            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5 font-mono text-xs text-muted-foreground">
-              <span>root@server:~/oracle</span>
-              <CopyButton value={DEPLOY_CMD} label="Copy deploy command" />
-            </div>
-            <pre className="overflow-x-auto px-4 py-4 font-mono text-[13px] leading-relaxed">
-              <code>
-                <span className="text-muted-foreground">$ </span>chmod +x deploy.sh{"\n"}
-                <span className="text-muted-foreground">$ </span>
-                <span className="text-primary">{DEPLOY_CMD}</span>
-                {"\n\n"}
-                <span className="text-signal">[deploy]</span> node v20 installed{"\n"}
-                <span className="text-signal">[deploy]</span> systemd unit oracle-feed enabled{"\n"}
-                <span className="text-signal">[deploy]</span> nginx active on port 80{"\n"}
-                <span className="text-signal">[deploy]</span> service healthy
-              </code>
-            </pre>
+      <header className="border-b border-border">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-5 py-6">
+          <div className="flex items-center gap-3">
+            <RadioTower className="size-7 text-primary" />
+            <div><h1 className="text-xl font-semibold">Oracle Price Feed</h1><p className="mt-1 font-mono text-xs text-muted-foreground">Multi-source · Ed25519 signed</p></div>
           </div>
+          <span className="font-mono text-xs text-muted-foreground">v1.0.0</span>
         </div>
-      </section>
-
-      {/* Live console */}
-      <section className="mx-auto max-w-5xl px-5 py-16">
-        <h2 className="text-2xl font-semibold tracking-tight">Point it at your node</h2>
-        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-          Once deployed, paste your base URL below to read the live feed straight from your own server.
-        </p>
-        <div className="mt-6">
-          <LiveConsole />
+      </header>
+      <AssetDashboard />
+      <section className="border-t border-border">
+        <div className="mx-auto max-w-5xl px-5 py-8">
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Deploy your oracle</h2><CopyButton value={DEPLOY_CMD} label="Copy deploy command" /></div>
+          <pre className="mt-4 overflow-x-auto font-mono text-xs text-primary"><code>{DEPLOY_CMD}</code></pre>
         </div>
       </section>
 
