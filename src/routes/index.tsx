@@ -41,7 +41,7 @@ const ENDPOINTS: { method: string; path: string; desc: string }[] = [
   { method: "GET", path: "/health", desc: "Status plus per-source success and failure counters" },
   { method: "GET", path: "/v1/prices", desc: "Every configured feed in one response" },
   { method: "GET", path: "/v1/price/BTC-USD", desc: "Single signed price report" },
-  { method: "GET", path: "/v1/history/BTC-USD", desc: "Rolling in-memory price history" },
+  { method: "GET", path: "/v1/history/BTC-USD", desc: "Persistent accepted price history, oldest first" },
   { method: "GET", path: "/pubkey", desc: "Ed25519 public key used to verify reports" },
   { method: "GET", path: "/metrics", desc: "Prometheus exposition, localhost-only via nginx" },
 ];
@@ -193,8 +193,9 @@ journalctl -u oracle-feed -f
 sudo nano /etc/oracle-feed.env
 sudo systemctl restart oracle-feed
 
-# back this up — it is your identity
-/var/lib/oracle-feed/ed25519.pem`}</code>
+# back up your identity and saved trends
+/var/lib/oracle-feed/ed25519.pem
+/var/lib/oracle-feed/history.json`}</code>
             </pre>
           </div>
         </div>

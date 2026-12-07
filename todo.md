@@ -28,11 +28,12 @@ service. Checked items are implemented in this repository.
 - [ ] Per-source weights and dynamic reputation scoring (down-weight flaky feeds)
 - [ ] TWAP endpoint (`/v1/twap/:symbol?window=5m`) to resist momentary spikes
 - [ ] Support non-crypto assets (FX, equities, commodities) via pluggable adapters
-- [ ] Persist history to disk/DB so restarts do not lose the window
+- [x] Persist bounded accepted-price history to disk so restarts do not lose the window
 
 ## 2. API & clients
 
 - [x] Asset dashboard showing all returned pairs, names, crypto types, prices, source counts, confidence and freshness, with customer-key connection, search and refresh
+- [x] Expandable saved-history trends with 15m/1h/all windows, high/low/change and CSV export; mobile labels keep asset details scannable
 - [x] REST endpoints: `/health`, `/metrics`, `/pubkey`, `/v1/prices`,
       `/v1/price/:symbol`, `/v1/history/:symbol`
 - [x] OpenAPI 3.1 spec + Swagger UI
@@ -113,6 +114,8 @@ service. Checked items are implemented in this repository.
 | `MIN_SOURCES` | `3` | quorum required to publish |
 | `MAX_DEVIATION_PCT` | `5` | outlier rejection band |
 | `MAX_JUMP_PCT` | `10` | circuit-breaker threshold |
+| `HISTORY_SIZE` | `720` | accepted observations retained per symbol |
+| `HISTORY_PATH` | `/var/lib/oracle-feed/history.json` | atomic on-disk history snapshot |
 | `API_KEYS` | empty | comma list; empty = public feed |
 | `RATE_LIMIT_PER_MIN` | `120` | per-IP limit |
 | `ALERT_WEBHOOK_URL` | empty | POST target for alerts (Slack-compatible) |

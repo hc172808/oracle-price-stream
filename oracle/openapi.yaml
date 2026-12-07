@@ -138,7 +138,7 @@ paths:
     get:
       tags: [prices]
       operationId: getHistory
-      summary: Rolling price history for one symbol
+      summary: Persistent accepted price history for one symbol, retained across restarts
       parameters:
         - $ref: "#/components/parameters/Symbol"
       responses:

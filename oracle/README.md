@@ -73,9 +73,28 @@ Useful overrides:
 | `GET /health` | Aggregate status, per-source success/failure counters |
 | `GET /v1/prices` | All feeds |
 | `GET /v1/price/BTC-USD` | Single feed |
-| `GET /v1/history/BTC-USD` | Rolling in-memory history |
+| `GET /v1/history/BTC-USD` | Persistent accepted-price history, oldest first |
 | `GET /pubkey` | Ed25519 public key (PEM) |
 | `GET /metrics` | Prometheus exposition (localhost only via nginx) |
+
+### Saved price history
+
+Only accepted aggregated prices become history observations; stale reports and
+held jumps are excluded. Each symbol keeps its newest `HISTORY_SIZE` points
+(default `720`, about two hours at the default 10-second polling interval) in
+`HISTORY_PATH` (default `/var/lib/oracle-feed/history.json`). Writes use an
+fsynced atomic rename, and saved points are restored on startup without being
+marked as fresh signed reports. `GET /health` reports storage status under
+`historyPersistence`.
+
+The dashboard's **Trend** button reads this endpoint with the same customer key
+used for prices. It offers 15-minute, one-hour and all-retained views, high/low
+and percentage change, plus CSV export. History requests count toward the same
+customer or per-IP limits as price requests.
+
+Back up `history.json` together with the signing key and customer store. A
+corrupt history snapshot stops startup rather than being silently replaced;
+restore a known-good backup before restarting.
 
 Sample report:
 
@@ -131,5 +150,5 @@ sudo nano /etc/oracle-feed.env && sudo systemctl restart oracle-feed
 ```
 
 Back up `/var/lib/oracle-feed/ed25519.pem` — losing it rotates the identity that
-downstream consumers pin.
-- [Operations guide](oracle/OPERATIONS.md) — keys, limits, security, incidents
+downstream consumers pin. Back up `history.json` and `customers.json` too.
+- [Operations guide](OPERATIONS.md) — keys, limits, security, backups, incidents

@@ -60,7 +60,7 @@ Only call it over HTTPS. Better: block `/admin/` in nginx for everything but you
 
 - [ ] TLS on (`DOMAIN=… EMAIL=… ./deploy.sh`), port 8787 never exposed (binds 127.0.0.1)
 - [ ] Firewall: only 22/80/443 open (`ufw status`); SSH by key only, root login off
-- [ ] Back up `/var/lib/oracle-feed/ed25519.pem` and `customers.json` to encrypted offline storage
+- [ ] Back up `/var/lib/oracle-feed/ed25519.pem`, `customers.json` and `history.json` to encrypted offline storage
 - [ ] `/etc/oracle-feed.env` is `0640 root:oracle` — it holds SMTP password and admin token
 - [ ] Alerts configured (`ALERT_WEBHOOK_URL` / `ALERT_EMAIL_TO`) and a test alert received
 - [ ] External uptime check on `https://your-domain/health`
@@ -77,7 +77,31 @@ Only call it over HTTPS. Better: block `/admin/` in nginx for everything but you
 | Reload customers | `sudo systemctl reload oracle-feed` |
 | Recent alerts | `curl -H "Authorization: Bearer $ADMIN_TOKEN" https://domain/v1/alerts` |
 
-## 5. Incidents
+## 5. Price history and backups
+
+Accepted prices are appended to `/var/lib/oracle-feed/history.json` and restored after a restart.
+`HISTORY_SIZE` bounds observations **per symbol** (default 720, roughly two hours at a 10-second
+polling interval). Stale prices and circuit-breaker-held jumps are not appended. The file is written
+with mode 0600 using an atomic rename. Check `historyPersistence` in `/health`; a write failure makes
+the service degraded and raises a critical alert.
+
+```bash
+# A live copy is consistent because each save atomically replaces the snapshot.
+sudo cp /var/lib/oracle-feed/history.json /secure-backup/history-$(date +%F).json
+
+# Restore a known-good snapshot while the service is stopped.
+sudo systemctl stop oracle-feed
+sudo install -o oracle -g oracle -m 0600 /secure-backup/history-YYYY-MM-DD.json /var/lib/oracle-feed/history.json
+sudo systemctl start oracle-feed
+curl -s localhost:8787/health
+```
+
+Do not delete a corrupt snapshot to get past startup: preserve it for diagnosis and restore a backup.
+Retention is deliberately short and local. For long-term analytics, export `GET /v1/history/:symbol`
+or ship observations to external storage; for a multi-node service, give each node independent storage
+or replace `HistoryStore` with shared persistent storage.
+
+## 6. Incidents
 
 - **Exchange down**: feed keeps publishing while ≥ `MIN_SOURCES` answer; otherwise prices go stale and an alert fires. Lower `MIN_SOURCES` temporarily only if you accept less protection.
 - **Circuit breaker tripped**: a > `MAX_JUMP_PCT` move is held until confirmed by the next round. Check exchanges manually before overriding.
