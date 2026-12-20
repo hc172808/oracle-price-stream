@@ -12,6 +12,16 @@ export const config = {
   minSources: int(process.env.MIN_SOURCES, 3),
   maxDeviationPct: int(process.env.MAX_DEVIATION_PCT, 5),
   maxJumpPct: int(process.env.MAX_JUMP_PCT, 10),
+  aggregation: /^vwap$/i.test(process.env.AGGREGATION || "") ? "vwap" : "median",
+  sourceWeights: Object.fromEntries(
+    (process.env.SOURCE_WEIGHTS || "")
+      .split(",")
+      .map((s) => s.trim().split(":"))
+      .filter(([id, w]) => id && Number.isFinite(Number(w)) && Number(w) >= 0)
+      .map(([id, w]) => [id.toLowerCase(), Number(w)]),
+  ),
+  reputationAlpha: Number(process.env.REPUTATION_ALPHA || 0.1),
+  reputationFloor: Number(process.env.REPUTATION_FLOOR || 0.1),
   historySize: int(process.env.HISTORY_SIZE, 720),
   historyPath: process.env.HISTORY_PATH || "/var/lib/oracle-feed/history.json",
   apiKeys: (process.env.API_KEYS || "").split(",").map((s) => s.trim()).filter(Boolean),

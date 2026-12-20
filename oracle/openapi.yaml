@@ -150,6 +150,37 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/twap/{symbol}:
+    get:
+      tags: [prices]
+      operationId: getTwap
+      summary: Signed time-weighted average price over a trailing window
+      description: >
+        Computed from accepted history. Each accepted price holds until the next
+        one, which damps single-round spikes. `coveragePct` is below 100 when the
+        node has less history than the requested window.
+      parameters:
+        - $ref: "#/components/parameters/Symbol"
+        - name: window
+          in: query
+          required: false
+          description: Trailing window from 10s to 24h.
+          schema: { type: string, pattern: "^[0-9]+[smh]$", default: 5m }
+          example: 5m
+      responses:
+        "200":
+          description: TWAP report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TwapReport" }
+        "400":
+          description: Window outside 10s-24h or badly formatted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /v1/usage:
     get:
       summary: Usage and limits for the calling customer key
@@ -281,6 +312,12 @@ components:
           description: Aggregated median price, 8 decimals.
           example: 64213.55
         decimals: { type: integer, example: 8 }
+        method:
+          type: string
+          enum: [median, vwap]
+          description: >
+            Aggregation used this round. `vwap` falls back to `median` when fewer
+            than MIN_SOURCES accepted sources report volume.
         confidence:
           type: number
           description: 0-1 agreement score across accepted sources.
@@ -307,8 +344,23 @@ components:
           type: [string, "null"]
           description: >
             Base64 Ed25519 signature over the canonical JSON of
-            {symbol, price, decimals, confidence, spreadPct, sources, rejected,
-            round, timestamp} with object keys sorted lexicographically.
+            {symbol, price, decimals, method, confidence, spreadPct, sources,
+            rejected, round, timestamp} with object keys sorted lexicographically.
+    TwapReport:
+      type: object
+      required: [symbol, twap, windowMs, from, to, signature]
+      properties:
+        symbol: { type: string, example: BTC/USD }
+        twap: { type: number, example: 64190.12 }
+        decimals: { type: integer, example: 8 }
+        windowMs: { type: integer, example: 300000 }
+        from: { type: integer, format: int64 }
+        to: { type: integer, format: int64 }
+        coveragePct: { type: number, description: Share of the window backed by history. }
+        samples: { type: integer, description: Accepted points inside the window. }
+        signature:
+          type: string
+          description: Base64 Ed25519 signature over every other field, keys sorted.
     History:
       type: object
       properties:

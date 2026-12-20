@@ -1,4 +1,5 @@
-// Price sources. Each source exposes fetchPrice(symbol) -> { price, ts } or null.
+// Price sources. Each source exposes fetchPrice(symbol) -> { price, volume } or null,
+// where volume is the venue's 24h base-asset volume (null when unavailable).
 // Symbols are canonical pairs like "BTC/USD".
 
 const TIMEOUT_MS = Number(process.env.SOURCE_TIMEOUT_MS || 4000);
@@ -20,6 +21,11 @@ const num = (v) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
+const tick = (price, volume) => {
+  const p = num(price);
+  return p == null ? null : { price: p, volume: num(volume) };
+};
+
 const pair = (symbol) => {
   const [base, quote] = symbol.split("/");
   return { base, quote };
@@ -34,7 +40,7 @@ export const sources = [
       const d = await getJson(`https://api.exchange.coinbase.com/products/${base}-${quote}/ticker`, {
         "User-Agent": "oracle-price-feed/1.0",
       });
-      return num(d.price);
+      return tick(d.price, d.volume);
     },
   },
   {
@@ -45,7 +51,7 @@ export const sources = [
       const d = await getJson(`https://api.kraken.com/0/public/Ticker?pair=${base}${quote}`);
       const key = Object.keys(d.result || {})[0];
       if (!key) return null;
-      return num(d.result[key].c?.[0]);
+      return tick(d.result[key].c?.[0], d.result[key].v?.[1]);
     },
   },
   {
@@ -54,8 +60,8 @@ export const sources = [
     async fetchPrice(symbol) {
       const { base, quote } = pair(symbol);
       const q = quote === "USD" ? "USDT" : quote;
-      const d = await getJson(`https://api.binance.com/api/v3/ticker/price?symbol=${base}${q}`);
-      return num(d.price);
+      const d = await getJson(`https://api.binance.com/api/v3/ticker/24hr?symbol=${base}${q}`);
+      return tick(d.lastPrice, d.volume);
     },
   },
   {
@@ -66,7 +72,7 @@ export const sources = [
       const d = await getJson(
         `https://www.bitstamp.net/api/v2/ticker/${base.toLowerCase()}${quote.toLowerCase()}/`,
       );
-      return num(d.last);
+      return tick(d.last, d.volume);
     },
   },
   {
@@ -76,7 +82,7 @@ export const sources = [
       const { base, quote } = pair(symbol);
       const q = quote === "USD" ? "USDT" : quote;
       const d = await getJson(`https://www.okx.com/api/v5/market/ticker?instId=${base}-${q}`);
-      return num(d.data?.[0]?.last);
+      return tick(d.data?.[0]?.last, d.data?.[0]?.vol24h);
     },
   },
 ];
