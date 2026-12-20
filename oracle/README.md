@@ -54,7 +54,10 @@ Useful overrides:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SYMBOLS` | `BTC/USD,ETH/USD,SOL/USD` | Feeds to publish |
+| `SYMBOLS` | `BTC/USD,ETH/USD,SOL/USD` | Feeds to publish; tag with `:crypto`, `:fx`, `:equity` or `:commodity` (equities need the tag) |
+| `MIN_SOURCES_FX` / `_EQUITY` / `_COMMODITY` | `2` | Per-class quorum (crypto uses `MIN_SOURCES`) |
+| `TWELVEDATA_API_KEY`, `FINNHUB_API_KEY` | empty | Enable keyed FX/equity/metal adapters |
+| `EXTRA_SOURCES` | empty | Paths to ESM modules exporting custom adapters |
 | `PORT` | `8787` | Upstream port behind nginx |
 | `API_KEYS` | empty (public) | Comma-separated keys for `x-api-key` |
 | `SKIP_NGINX` | `0` | Set `1` to run bare on `PORT` |

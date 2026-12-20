@@ -4,6 +4,7 @@
 import http from "node:http";
 import { config } from "./config.js";
 import { FeedEngine } from "./feed.js";
+import { loadSources } from "./sources.js";
 import { readFileSync } from "node:fs";
 import { Alerter } from "./alerts.js";
 import { initSigner, getPublicKey } from "./signer.js";
@@ -12,7 +13,7 @@ import { CustomerStore, safeEqual } from "./customers.js";
 initSigner(config.signingKeyPath);
 
 const alerter = new Alerter(config);
-const engine = new FeedEngine(config, alerter);
+const engine = new FeedEngine(config, alerter, await loadSources(config.extraSources));
 const specYaml = (() => { try { return readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"); } catch { return ""; } })();
 const docsHtml = `<!doctype html><html><head><title>Oracle API</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"></head><body><div id="ui"></div><script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:"/openapi.yaml",dom_id:"#ui"})</script></body></html>`;
 engine.start();

@@ -1,12 +1,34 @@
+import { ASSET_CLASSES, inferAssetClass } from "./sources.js";
+
 const int = (v, d) => (v == null || v === "" ? d : Number(v));
+
+// SYMBOLS entries are "BASE/QUOTE" with an optional ":class" tag, e.g. "AAPL/USD:equity".
+export function parseSymbols(raw) {
+  const entries = [];
+  for (const item of raw.split(",").map((s) => s.trim()).filter(Boolean)) {
+    const [sym, tag] = item.split(":");
+    const symbol = sym.trim().toUpperCase();
+    if (!/^[A-Z0-9.]{1,15}\/[A-Z0-9]{1,10}$/.test(symbol)) throw new Error(`invalid symbol "${item}" in SYMBOLS`);
+    const assetClass = tag ? tag.trim().toLowerCase() : inferAssetClass(symbol);
+    if (!ASSET_CLASSES.includes(assetClass)) throw new Error(`unknown asset class "${tag}" for ${symbol}; use ${ASSET_CLASSES.join(", ")}`);
+    if (entries.some((e) => e.symbol === symbol)) throw new Error(`duplicate symbol ${symbol} in SYMBOLS`);
+    entries.push({ symbol, assetClass });
+  }
+  return entries;
+}
+
+const symbolEntries = parseSymbols(process.env.SYMBOLS || "BTC/USD,ETH/USD,SOL/USD");
 
 export const config = {
   port: int(process.env.PORT, 8787),
   host: process.env.HOST || "127.0.0.1",
-  symbols: (process.env.SYMBOLS || "BTC/USD,ETH/USD,SOL/USD")
-    .split(",")
-    .map((s) => s.trim().toUpperCase())
-    .filter(Boolean),
+  symbols: symbolEntries.map((e) => e.symbol),
+  assetClasses: Object.fromEntries(symbolEntries.map((e) => [e.symbol, e.assetClass])),
+  minSourcesByClass: Object.fromEntries(
+    ASSET_CLASSES.filter((c) => c !== "crypto")
+      .map((c) => [c, int(process.env[`MIN_SOURCES_${c.toUpperCase()}`], 2)]),
+  ),
+  extraSources: (process.env.EXTRA_SOURCES || "").split(",").map((s) => s.trim()).filter(Boolean),
   pollIntervalMs: int(process.env.POLL_INTERVAL_MS, 10000),
   stalenessMs: int(process.env.STALENESS_MS, 60000),
   minSources: int(process.env.MIN_SOURCES, 3),

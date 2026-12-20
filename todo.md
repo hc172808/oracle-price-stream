@@ -27,7 +27,7 @@ service. Checked items are implemented in this repository.
 - [x] Volume-weighted aggregation option (VWAP across sources)
 - [x] Per-source weights and dynamic reputation scoring (down-weight flaky feeds)
 - [x] TWAP endpoint (`/v1/twap/:symbol?window=5m`) to resist momentary spikes
-- [ ] Support non-crypto assets (FX, equities, commodities) via pluggable adapters
+- [x] Support non-crypto assets (FX, equities, commodities) via pluggable adapters
 - [x] Persist bounded accepted-price history to disk so restarts do not lose the window
 
 ## 2. API & clients

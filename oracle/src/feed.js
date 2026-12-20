@@ -1,6 +1,6 @@
 // Feed engine: polls every source on an interval, aggregates, keeps history.
 
-import { sources } from "./sources.js";
+import { sources, servesClass, inferAssetClass, ASSET_LABELS } from "./sources.js";
 import { aggregate, twap } from "./aggregate.js";
 import { signPayload } from "./signer.js";
 import { HistoryStore } from "./history.js";
@@ -18,7 +18,7 @@ export class FeedEngine {
     this.round = 0;
     this.timer = null;
     for (const s of srcs) {
-      this.sourceHealth.set(s.id, { ok: 0, fail: 0, rejected: 0, lastError: null, lastLatencyMs: null, reputation: 1, weight: this.#weightOf(s) });
+      this.sourceHealth.set(s.id, { ok: 0, fail: 0, rejected: 0, lastError: null, lastLatencyMs: null, reputation: 1, weight: this.#weightOf(s), assetClasses: s.assetClasses ?? ["crypto"] });
     }
   }
 
@@ -51,13 +51,27 @@ export class FeedEngine {
     this.timer = null;
   }
 
+  assetClassOf(symbol) {
+    return this.config.assetClasses?.[symbol] ?? inferAssetClass(symbol);
+  }
+
+  #minSourcesFor(assetClass) {
+    return assetClass === "crypto" ? this.config.minSources : (this.config.minSourcesByClass?.[assetClass] ?? this.config.minSources);
+  }
+
+  #classFields(symbol) {
+    const assetClass = this.assetClassOf(symbol);
+    return { assetClass, assetType: ASSET_LABELS[assetClass] };
+  }
+
   async pollSymbol(symbol) {
+    const assetClass = this.assetClassOf(symbol);
     const results = await Promise.all(
-      this.sources.map(async (s) => {
+      this.sources.filter((s) => servesClass(s, assetClass)).map(async (s) => {
         const started = Date.now();
         const health = this.sourceHealth.get(s.id);
         try {
-          const result = await s.fetchPrice(symbol);
+          const result = await s.fetchPrice(symbol, { assetClass });
           health.lastLatencyMs = Date.now() - started;
           const { price, volume = null } = typeof result === "number" ? { price: result } : (result ?? {});
           if (price == null) throw new Error("no price");
@@ -73,7 +87,7 @@ export class FeedEngine {
     );
 
     const agg = aggregate(results, {
-      minSources: this.config.minSources,
+      minSources: this.#minSourcesFor(assetClass),
       maxDeviationPct: this.config.maxDeviationPct,
       method: this.config.aggregation,
     });
@@ -94,7 +108,7 @@ export class FeedEngine {
       if (previous) {
         this.state.set(symbol, { ...previous, stale: true, lastAttemptAt: ts, lastError: agg.reason });
       } else {
-        this.state.set(symbol, { symbol, price: null, stale: true, lastAttemptAt: ts, lastError: agg.reason });
+        this.state.set(symbol, { symbol, ...this.#classFields(symbol), price: null, stale: true, lastAttemptAt: ts, lastError: agg.reason });
       }
       this.#alert(`stale:${symbol}`, "critical", `${symbol} feed has no valid price`, { reason: agg.reason });
       return;
@@ -126,6 +140,7 @@ export class FeedEngine {
 
     const body = {
       symbol,
+      assetClass,
       price: Number(agg.price.toFixed(8)),
       decimals: 8,
       method: agg.method,
@@ -137,7 +152,7 @@ export class FeedEngine {
       timestamp: ts,
     };
 
-    const report = { ...body, pendingJump: false, stale: false, signature: signPayload(body) };
+    const report = { ...body, assetType: ASSET_LABELS[assetClass], pendingJump: false, stale: false, signature: signPayload(body) };
     this.state.set(symbol, report);
 
     try {
