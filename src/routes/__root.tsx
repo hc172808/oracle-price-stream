@@ -79,9 +79,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Oracle Price Feed" },
-      { name: "description", content: "Signed multi-source cryptocurrency prices and oracle feed monitoring." },
+      {
+        name: "description",
+        content: "Signed multi-source cryptocurrency prices and oracle feed monitoring.",
+      },
       { property: "og:title", content: "Oracle Price Feed" },
-      { property: "og:description", content: "Signed multi-source cryptocurrency prices and oracle feed monitoring." },
+      {
+        property: "og:description",
+        content: "Signed multi-source cryptocurrency prices and oracle feed monitoring.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -98,7 +104,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
-
   }),
   shellComponent: RootShell,
   component: RootComponent,

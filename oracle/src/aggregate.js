@@ -27,7 +27,8 @@ export function weightedMedian(points) {
   let cumulative = 0;
   for (let i = 0; i < rows.length; i++) {
     cumulative += rows[i].weight;
-    if (Math.abs(cumulative - half) < 1e-12) return (rows[i].price + rows[i + 1].price) / 2;
+    if (Math.abs(cumulative - half) < 1e-12)
+      return rows[i + 1] ? (rows[i].price + rows[i + 1].price) / 2 : rows[i].price;
     if (cumulative > half) return rows[i].price;
   }
   return rows[rows.length - 1].price;
@@ -39,7 +40,9 @@ export function weightedMedian(points) {
  * @param {{price:number, volume?:number|null, weight?:number}[]} points
  */
 export function vwap(points, minSources = 1) {
-  const rows = points.filter((p) => Number.isFinite(p.volume) && p.volume > 0 && (p.weight ?? 1) > 0);
+  const rows = points.filter(
+    (p) => Number.isFinite(p.volume) && p.volume > 0 && (p.weight ?? 1) > 0,
+  );
   if (rows.length < minSources) return null;
   let numerator = 0;
   let denominator = 0;
@@ -65,7 +68,12 @@ export function aggregate(points, opts = {}) {
 
   const clean = points.filter((p) => Number.isFinite(p.price) && p.price > 0);
   if (clean.length < minSources) {
-    return { price: null, reason: "insufficient_sources", used: [], rejected: clean.map((p) => p.source) };
+    return {
+      price: null,
+      reason: "insufficient_sources",
+      used: [],
+      rejected: clean.map((p) => p.source),
+    };
   }
 
   const prices = clean.map((p) => p.price);
@@ -78,7 +86,12 @@ export function aggregate(points, opts = {}) {
   const rejected = clean.filter((p) => Math.abs(p.price - med) > band).map((p) => p.source);
 
   if (used.length < minSources) {
-    return { price: null, reason: "sources_disagree", used: [], rejected: clean.map((p) => p.source) };
+    return {
+      price: null,
+      reason: "sources_disagree",
+      used: [],
+      rejected: clean.map((p) => p.source),
+    };
   }
 
   const finalPrices = used.map((p) => p.price);
@@ -120,6 +133,7 @@ export function twap(points, from, to) {
     area += steps[i].price * (end - steps[i].ts);
   }
   const coveredMs = to - steps[0].ts;
-  if (coveredMs <= 0) return { price: steps[steps.length - 1].price, samples: inside.length, coveredMs: 0 };
+  if (coveredMs <= 0)
+    return { price: steps[steps.length - 1].price, samples: inside.length, coveredMs: 0 };
   return { price: area / coveredMs, samples: inside.length, coveredMs };
 }

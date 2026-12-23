@@ -5,8 +5,8 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from "
 import { dirname } from "node:path";
 
 export const PLANS = {
-  free:       { perMinute: 30,   perDay: 5_000,     perMonth: 100_000 },
-  pro:        { perMinute: 300,  perDay: 200_000,   perMonth: 5_000_000 },
+  free: { perMinute: 30, perDay: 5_000, perMonth: 100_000 },
+  pro: { perMinute: 300, perDay: 200_000, perMonth: 5_000_000 },
   enterprise: { perMinute: 3000, perDay: 5_000_000, perMonth: 0 }, // 0 = unlimited
 };
 
@@ -28,7 +28,9 @@ export class CustomerStore {
     if (this.path && existsSync(this.path)) this.data = JSON.parse(readFileSync(this.path, "utf8"));
   }
 
-  get count() { return this.data.customers.length; }
+  get count() {
+    return this.data.customers.length;
+  }
 
   save() {
     if (!this.path) return;
@@ -38,7 +40,9 @@ export class CustomerStore {
     renameSync(tmp, this.path);
     this.dirty = false;
   }
-  flush() { if (this.dirty) this.save(); }
+  flush() {
+    if (this.dirty) this.save();
+  }
 
   public(c) {
     const { keys, ...rest } = c;
@@ -49,27 +53,40 @@ export class CustomerStore {
     if (!name) throw new Error("name is required");
     if (!PLANS[plan]) throw new Error(`unknown plan: ${plan}`);
     const c = {
-      id: `cus_${randomUUID().slice(0, 8)}`, name, email, plan,
-      limits: { ...PLANS[plan], ...limits }, symbols, disabled: false,
-      createdAt: this.now(), keys: [], usage: { day: "", dayCount: 0, month: "", monthCount: 0, total: 0, lastUsedAt: null },
+      id: `cus_${randomUUID().slice(0, 8)}`,
+      name,
+      email,
+      plan,
+      limits: { ...PLANS[plan], ...limits },
+      symbols,
+      disabled: false,
+      createdAt: this.now(),
+      keys: [],
+      usage: { day: "", dayCount: 0, month: "", monthCount: 0, total: 0, lastUsedAt: null },
     };
     this.data.customers.push(c);
     const key = this.issueKey(c.id);
     return { customer: this.public(c), apiKey: key.apiKey };
   }
 
-  find(id) { return this.data.customers.find((c) => c.id === id); }
-  list() { return this.data.customers.map((c) => this.public(c)); }
+  find(id) {
+    return this.data.customers.find((c) => c.id === id);
+  }
+  list() {
+    return this.data.customers.map((c) => this.public(c));
+  }
 
   update(id, patch) {
     const c = this.find(id);
     if (!c) return null;
     if (patch.plan) {
       if (!PLANS[patch.plan]) throw new Error(`unknown plan: ${patch.plan}`);
-      c.plan = patch.plan; c.limits = { ...PLANS[patch.plan] };
+      c.plan = patch.plan;
+      c.limits = { ...PLANS[patch.plan] };
     }
     if (patch.limits) c.limits = { ...c.limits, ...patch.limits };
-    for (const f of ["name", "email", "symbols", "disabled"]) if (patch[f] !== undefined) c[f] = patch[f];
+    for (const f of ["name", "email", "symbols", "disabled"])
+      if (patch[f] !== undefined) c[f] = patch[f];
     this.save();
     return this.public(c);
   }
@@ -77,7 +94,10 @@ export class CustomerStore {
   remove(id) {
     const n = this.data.customers.length;
     this.data.customers = this.data.customers.filter((c) => c.id !== id);
-    if (n !== this.data.customers.length) { this.save(); return true; }
+    if (n !== this.data.customers.length) {
+      this.save();
+      return true;
+    }
     return false;
   }
 
@@ -85,7 +105,14 @@ export class CustomerStore {
     const c = this.find(id);
     if (!c) return null;
     const apiKey = `ok_live_${randomBytes(24).toString("base64url")}`;
-    const k = { id: `key_${randomUUID().slice(0, 8)}`, label, prefix: apiKey.slice(0, 12), hash: hash(apiKey), createdAt: this.now(), revokedAt: null };
+    const k = {
+      id: `key_${randomUUID().slice(0, 8)}`,
+      label,
+      prefix: apiKey.slice(0, 12),
+      hash: hash(apiKey),
+      createdAt: this.now(),
+      revokedAt: null,
+    };
     c.keys.push(k);
     this.save();
     return { apiKey, key: { ...k, hash: undefined } };
@@ -115,32 +142,68 @@ export class CustomerStore {
       return { ok: false, status: 403, reason: "symbol_not_in_plan", headers: {} };
     const t = this.now();
     const u = c.usage;
-    if (u.day !== dayKey(t)) { u.day = dayKey(t); u.dayCount = 0; }
-    if (u.month !== monthKey(t)) { u.month = monthKey(t); u.monthCount = 0; }
+    if (u.day !== dayKey(t)) {
+      u.day = dayKey(t);
+      u.dayCount = 0;
+    }
+    if (u.month !== monthKey(t)) {
+      u.month = monthKey(t);
+      u.monthCount = 0;
+    }
     let m = this.minute.get(c.id);
-    if (!m || t >= m.reset) { m = { count: 0, reset: t + 60_000 }; this.minute.set(c.id, m); }
+    if (!m || t >= m.reset) {
+      m = { count: 0, reset: t + 60_000 };
+      this.minute.set(c.id, m);
+    }
     const L = c.limits;
     const over = (n, lim) => lim > 0 && n >= lim;
     const headers = {
       "x-ratelimit-limit": String(L.perMinute),
       "x-ratelimit-remaining": String(Math.max(0, L.perMinute - m.count - 1)),
-      "x-quota-day-remaining": String(L.perDay > 0 ? Math.max(0, L.perDay - u.dayCount - 1) : "unlimited"),
+      "x-quota-day-remaining": String(
+        L.perDay > 0 ? Math.max(0, L.perDay - u.dayCount - 1) : "unlimited",
+      ),
     };
-    if (over(m.count, L.perMinute)) return { ok: false, status: 429, reason: "rate_limited", retryAfter: Math.ceil((m.reset - t) / 1000), headers };
-    if (over(u.dayCount, L.perDay)) return { ok: false, status: 429, reason: "daily_quota_exceeded", retryAfter: Math.ceil((Date.parse(u.day) + 86_400_000 - t) / 1000), headers };
-    if (over(u.monthCount, L.perMonth)) return { ok: false, status: 429, reason: "monthly_quota_exceeded", headers };
-    m.count++; u.dayCount++; u.monthCount++; u.total++; u.lastUsedAt = t;
+    if (over(m.count, L.perMinute))
+      return {
+        ok: false,
+        status: 429,
+        reason: "rate_limited",
+        retryAfter: Math.ceil((m.reset - t) / 1000),
+        headers,
+      };
+    if (over(u.dayCount, L.perDay))
+      return {
+        ok: false,
+        status: 429,
+        reason: "daily_quota_exceeded",
+        retryAfter: Math.ceil((Date.parse(u.day) + 86_400_000 - t) / 1000),
+        headers,
+      };
+    if (over(u.monthCount, L.perMonth))
+      return { ok: false, status: 429, reason: "monthly_quota_exceeded", headers };
+    m.count++;
+    u.dayCount++;
+    u.monthCount++;
+    u.total++;
+    u.lastUsedAt = t;
     this.dirty = true;
     return { ok: true, headers };
   }
 
   usage(c) {
     const m = this.minute.get(c.id);
-    return { customer: c.id, plan: c.plan, limits: c.limits, usage: { ...c.usage, minuteCount: m && this.now() < m.reset ? m.count : 0 } };
+    return {
+      customer: c.id,
+      plan: c.plan,
+      limits: c.limits,
+      usage: { ...c.usage, minuteCount: m && this.now() < m.reset ? m.count : 0 },
+    };
   }
 }
 
 export const safeEqual = (a = "", b = "") => {
-  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  const x = Buffer.from(String(a)),
+    y = Buffer.from(String(b));
   return x.length === y.length && timingSafeEqual(x, y);
 };

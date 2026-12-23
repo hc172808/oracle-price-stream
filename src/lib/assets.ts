@@ -11,14 +11,26 @@ export type Feed = {
 };
 
 const names: Record<string, string> = {
-  BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", XRP: "XRP",
-  ADA: "Cardano", DOGE: "Dogecoin", AVAX: "Avalanche", DOT: "Polkadot",
-  LINK: "Chainlink", LTC: "Litecoin", BCH: "Bitcoin Cash", USDT: "Tether",
-  USDC: "USD Coin", BNB: "BNB", UNI: "Uniswap", ATOM: "Cosmos",
+  BTC: "Bitcoin",
+  ETH: "Ethereum",
+  SOL: "Solana",
+  XRP: "XRP",
+  ADA: "Cardano",
+  DOGE: "Dogecoin",
+  AVAX: "Avalanche",
+  DOT: "Polkadot",
+  LINK: "Chainlink",
+  LTC: "Litecoin",
+  BCH: "Bitcoin Cash",
+  USDT: "Tether",
+  USDC: "USD Coin",
+  BNB: "BNB",
+  UNI: "Uniswap",
+  ATOM: "Cosmos",
 };
 
 export function assetIdentity(feed: Feed) {
-  const [ticker = feed.symbol, quote = ""] = feed.symbol.split(/[\/-]/);
+  const [ticker = feed.symbol, quote = ""] = feed.symbol.split(/[/-]/);
   // The current oracle adapters only publish cryptocurrency pairs.
   return { ticker, quote, name: names[ticker] ?? ticker, type: feed.assetType ?? "Crypto" };
 }
@@ -37,7 +49,9 @@ export function filterAssets(feeds: Feed[], search: string, type: string) {
   const term = search.trim().toLowerCase();
   return feeds.filter((feed) => {
     const identity = assetIdentity(feed);
-    return (type === "all" || identity.type === type) &&
-      `${feed.symbol} ${identity.name}`.toLowerCase().includes(term);
+    return (
+      (type === "all" || identity.type === type) &&
+      `${feed.symbol} ${identity.name}`.toLowerCase().includes(term)
+    );
   });
 }

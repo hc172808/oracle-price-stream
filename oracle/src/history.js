@@ -1,10 +1,21 @@
 // Single-node bounded history snapshots; intentionally separate from Worker code.
-import { existsSync, mkdirSync, readFileSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  openSync,
+  writeFileSync,
+  fsyncSync,
+  closeSync,
+  renameSync,
+  unlinkSync,
+} from "node:fs";
 import { dirname } from "node:path";
 
 export class HistoryStore {
   constructor(path, symbols, size) {
-    if (!Number.isInteger(size) || size < 1) throw new Error("HISTORY_SIZE must be a positive integer");
+    if (!Number.isInteger(size) || size < 1)
+      throw new Error("HISTORY_SIZE must be a positive integer");
     this.path = path;
     this.size = size;
     this.points = new Map(symbols.map((symbol) => [symbol, []]));
@@ -12,15 +23,36 @@ export class HistoryStore {
     if (!path || !existsSync(path)) return;
     // Never silently replace corrupt history: require an operator restore.
     const saved = JSON.parse(readFileSync(path, "utf8"));
-    if (saved.version !== 1 || !saved.feeds || typeof saved.feeds !== "object" || Array.isArray(saved.feeds)) {
+    if (
+      saved.version !== 1 ||
+      !saved.feeds ||
+      typeof saved.feeds !== "object" ||
+      Array.isArray(saved.feeds)
+    ) {
       throw new Error(`Invalid history snapshot at ${path}; restore a backup before starting`);
     }
     for (const symbol of symbols) {
       const rows = saved.feeds[symbol] ?? [];
-      if (!Array.isArray(rows) || rows.some((p) => !p || !Number.isSafeInteger(p.ts) || p.ts < 0 || !Number.isFinite(p.price) || p.price <= 0)) {
+      if (
+        !Array.isArray(rows) ||
+        rows.some(
+          (p) =>
+            !p ||
+            !Number.isSafeInteger(p.ts) ||
+            p.ts < 0 ||
+            !Number.isFinite(p.price) ||
+            p.price <= 0,
+        )
+      ) {
         throw new Error(`Invalid history points for ${symbol}; restore a backup before starting`);
       }
-      this.points.set(symbol, rows.map(({ ts, price }) => ({ ts, price })).sort((a, b) => a.ts - b.ts).slice(-size));
+      this.points.set(
+        symbol,
+        rows
+          .map(({ ts, price }) => ({ ts, price }))
+          .sort((a, b) => a.ts - b.ts)
+          .slice(-size),
+      );
     }
   }
 
@@ -60,6 +92,9 @@ export class HistoryStore {
   }
 
   health() {
-    return { enabled: Boolean(this.path), status: this.lastError ? "error" : this.path ? "healthy" : "disabled" };
+    return {
+      enabled: Boolean(this.path),
+      status: this.lastError ? "error" : this.path ? "healthy" : "disabled",
+    };
   }
 }

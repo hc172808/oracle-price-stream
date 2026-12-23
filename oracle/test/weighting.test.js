@@ -10,13 +10,32 @@ initSigner(join(tmpdir(), `oracle-weighting-${process.pid}.pem`));
 
 test("weighted median matches median for equal weights and shifts with weight", () => {
   assert.equal(weightedMedian([{ price: 1 }, { price: 2 }, { price: 3 }, { price: 4 }]), 2.5);
-  assert.equal(weightedMedian([{ price: 1, weight: 1 }, { price: 2, weight: 1 }, { price: 3, weight: 5 }]), 3);
+  assert.equal(
+    weightedMedian([
+      { price: 1, weight: 1 },
+      { price: 2, weight: 1 },
+      { price: 3, weight: 5 },
+    ]),
+    3,
+  );
 });
 
 test("vwap weights by volume and requires quorum on volume", () => {
-  const pts = [{ price: 100, volume: 1 }, { price: 110, volume: 3 }];
+  const pts = [
+    { price: 100, volume: 1 },
+    { price: 110, volume: 3 },
+  ];
   assert.equal(vwap(pts), 107.5);
-  assert.equal(vwap([{ price: 100, volume: 1 }, { price: 110, volume: null }], 2), null);
+  assert.equal(
+    vwap(
+      [
+        { price: 100, volume: 1 },
+        { price: 110, volume: null },
+      ],
+      2,
+    ),
+    null,
+  );
 });
 
 test("aggregate falls back to median when too few sources report volume", () => {
@@ -28,16 +47,25 @@ test("aggregate falls back to median when too few sources report volume", () => 
   const r = aggregate(pts, { minSources: 3, method: "vwap" });
   assert.equal(r.method, "median");
   assert.equal(r.price, 101);
-  const full = aggregate(pts.map((p) => ({ ...p, volume: 1 })), { minSources: 3, method: "vwap" });
+  const full = aggregate(
+    pts.map((p) => ({ ...p, volume: 1 })),
+    { minSources: 3, method: "vwap" },
+  );
   assert.equal(full.method, "vwap");
   assert.equal(full.price, 101);
 });
 
 test("twap holds each price until the next point and seeds from before the window", () => {
-  const pts = [{ ts: 0, price: 100 }, { ts: 50, price: 200 }];
+  const pts = [
+    { ts: 0, price: 100 },
+    { ts: 50, price: 200 },
+  ];
   assert.deepEqual(twap(pts, 0, 100), { price: 150, samples: 1, coveredMs: 100 });
   // A 1-tick spike barely moves the average.
-  const spike = [{ ts: 0, price: 100 }, { ts: 99, price: 1000 }];
+  const spike = [
+    { ts: 0, price: 100 },
+    { ts: 99, price: 1000 },
+  ];
   assert.equal(twap(spike, 0, 100).price, 109);
   // Window entirely after the last point still uses the seed price.
   assert.equal(twap(pts, 200, 300).price, 200);
@@ -45,8 +73,16 @@ test("twap holds each price until the next point and seeds from before the windo
 });
 
 const cfg = {
-  symbols: ["BTC/USD"], minSources: 3, maxDeviationPct: 5, maxJumpPct: 50, historySize: 50,
-  stalenessMs: 60000, pollIntervalMs: 1000, alertRejectRatio: 0.4, reputationAlpha: 0.5, reputationFloor: 0.1,
+  symbols: ["BTC/USD"],
+  minSources: 3,
+  maxDeviationPct: 5,
+  maxJumpPct: 50,
+  historySize: 50,
+  stalenessMs: 60000,
+  pollIntervalMs: 1000,
+  alertRejectRatio: 0.4,
+  reputationAlpha: 0.5,
+  reputationFloor: 0.1,
   sourceWeights: { a: 2 },
 };
 
@@ -56,7 +92,12 @@ test("reputation drops for outliers and failures, and weights come from config",
     { id: "b", fetchPrice: async () => 100.2 },
     { id: "c", fetchPrice: async () => 99.8 },
     { id: "liar", fetchPrice: async () => 200 },
-    { id: "down", fetchPrice: async () => { throw new Error("timeout"); } },
+    {
+      id: "down",
+      fetchPrice: async () => {
+        throw new Error("timeout");
+      },
+    },
   ];
   const engine = new FeedEngine(cfg, null, srcs);
   await engine.pollSymbol("BTC/USD");

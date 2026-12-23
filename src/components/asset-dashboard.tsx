@@ -201,6 +201,7 @@ function AssetTrend({ feed, baseUrl, apiKey }: { feed: Feed; baseUrl: string; ap
 
   return (
     <div
+      role="region"
       className="border-t border-border bg-secondary/35 px-4 py-5 sm:px-5"
       aria-label={`${identity.name} recent price trend`}
     >

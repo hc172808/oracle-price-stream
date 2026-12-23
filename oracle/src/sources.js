@@ -36,10 +36,16 @@ const pair = (symbol) => {
 
 export const ASSET_CLASSES = ["crypto", "fx", "equity", "commodity"];
 
-export const ASSET_LABELS = { crypto: "Crypto", fx: "FX", equity: "Equity", commodity: "Commodity" };
+export const ASSET_LABELS = {
+  crypto: "Crypto",
+  fx: "FX",
+  equity: "Equity",
+  commodity: "Commodity",
+};
 
 // Adapters without an explicit list predate asset classes and only quote crypto.
-export const servesClass = (source, assetClass) => (source.assetClasses ?? ["crypto"]).includes(assetClass);
+export const servesClass = (source, assetClass) =>
+  (source.assetClasses ?? ["crypto"]).includes(assetClass);
 
 export const sources = [
   {
@@ -48,9 +54,12 @@ export const sources = [
     assetClasses: ["crypto"],
     async fetchPrice(symbol) {
       const { base, quote } = pair(symbol);
-      const d = await getJson(`https://api.exchange.coinbase.com/products/${base}-${quote}/ticker`, {
-        "User-Agent": "oracle-price-feed/1.0",
-      });
+      const d = await getJson(
+        `https://api.exchange.coinbase.com/products/${base}-${quote}/ticker`,
+        {
+          "User-Agent": "oracle-price-feed/1.0",
+        },
+      );
       return tick(d.price, d.volume);
     },
   },
@@ -103,8 +112,33 @@ export const sources = [
 ];
 
 const FIAT = new Set([
-  "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "HKD", "SGD", "SEK", "NOK",
-  "DKK", "PLN", "CZK", "HUF", "TRY", "ZAR", "MXN", "BRL", "INR", "KRW", "ILS", "THB", "IDR", "PHP",
+  "USD",
+  "EUR",
+  "GBP",
+  "JPY",
+  "CHF",
+  "CAD",
+  "AUD",
+  "NZD",
+  "CNY",
+  "HKD",
+  "SGD",
+  "SEK",
+  "NOK",
+  "DKK",
+  "PLN",
+  "CZK",
+  "HUF",
+  "TRY",
+  "ZAR",
+  "MXN",
+  "BRL",
+  "INR",
+  "KRW",
+  "ILS",
+  "THB",
+  "IDR",
+  "PHP",
 ]);
 const METALS = new Set(["XAU", "XAG", "XPT", "XPD"]);
 
@@ -124,7 +158,9 @@ export const fxSources = [
     assetClasses: ["fx"],
     async fetchPrice(symbol) {
       const { base, quote } = pair(symbol);
-      const d = await getJson(`https://api.frankfurter.dev/v1/latest?base=${base}&symbols=${quote}`);
+      const d = await getJson(
+        `https://api.frankfurter.dev/v1/latest?base=${base}&symbols=${quote}`,
+      );
       return tick(d.rates?.[quote], null);
     },
   },
@@ -180,9 +216,12 @@ function keyedSources(env) {
       async fetchPrice(symbol) {
         const { base, quote } = pair(symbol);
         if (quote !== "USD") return null;
-        const d = await getJson(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(base)}`, {
-          "X-Finnhub-Token": env.FINNHUB_API_KEY,
-        });
+        const d = await getJson(
+          `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(base)}`,
+          {
+            "X-Finnhub-Token": env.FINNHUB_API_KEY,
+          },
+        );
         return tick(d.c, null);
       },
     });
@@ -194,11 +233,17 @@ export function validateAdapter(adapter, origin) {
   const problems = [];
   if (!adapter || typeof adapter !== "object") problems.push("is not an object");
   else {
-    if (typeof adapter.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(adapter.id)) problems.push("needs an id matching [a-z0-9_-]");
+    if (typeof adapter.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(adapter.id))
+      problems.push("needs an id matching [a-z0-9_-]");
     if (typeof adapter.fetchPrice !== "function") problems.push("needs fetchPrice(symbol, ctx)");
-    if (!Array.isArray(adapter.assetClasses) || !adapter.assetClasses.length || adapter.assetClasses.some((c) => !ASSET_CLASSES.includes(c)))
+    if (
+      !Array.isArray(adapter.assetClasses) ||
+      !adapter.assetClasses.length ||
+      adapter.assetClasses.some((c) => !ASSET_CLASSES.includes(c))
+    )
       problems.push(`needs assetClasses from ${ASSET_CLASSES.join(", ")}`);
-    if (adapter.weight != null && !(Number.isFinite(adapter.weight) && adapter.weight >= 0)) problems.push("weight must be a non-negative number");
+    if (adapter.weight != null && !(Number.isFinite(adapter.weight) && adapter.weight >= 0))
+      problems.push("weight must be a non-negative number");
   }
   if (problems.length) throw new Error(`adapter from ${origin} ${problems.join("; ")}`);
   return { ...adapter, id: adapter.id.toLowerCase(), weight: adapter.weight ?? 1 };
@@ -212,7 +257,8 @@ export async function loadSources(modulePaths = [], env = process.env) {
     const url = pathToFileURL(resolve(modulePath)).href;
     const mod = await import(url);
     const exported = mod.default ?? mod.sources;
-    for (const adapter of Array.isArray(exported) ? exported : [exported]) loaded.push(validateAdapter(adapter, modulePath));
+    for (const adapter of Array.isArray(exported) ? exported : [exported])
+      loaded.push(validateAdapter(adapter, modulePath));
   }
   const all = [...sources, ...fxSources, ...commoditySources, ...keyedSources(env), ...loaded];
   const seen = new Set();
