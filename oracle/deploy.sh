@@ -241,6 +241,12 @@ fi
 log "dashboard built"
 
 # --------------------------------------------------------------------- 6. env
+# A random token so the /admin API and dashboard console work on first install.
+# It is written only to the 0640 env file and never echoed into CI logs.
+generate_admin_token() {
+  node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))'
+}
+
 if [[ ! -f "$ENV_FILE" ]]; then
   log "writing $ENV_FILE"
   cat >"$ENV_FILE" <<EOF
@@ -265,8 +271,8 @@ SIGNING_KEY_PATH=${DATA_DIR}/ed25519.pem
 CUSTOMERS_PATH=${DATA_DIR}/customers.json
 # 1 = every data request needs a key; empty = anonymous allowed at per-IP limit
 REQUIRE_API_KEY=
-# Long random token for /admin/* (openssl rand -hex 32); empty disables admin API
-ADMIN_TOKEN=
+# Long random token for /admin/* — generated on first install, empty disables admin API
+ADMIN_TOKEN=$(generate_admin_token)
 
 # Alerts — fill in, then: systemctl restart oracle-feed
 ALERT_WEBHOOK_URL=
@@ -295,6 +301,17 @@ else
     sed -i "s|^HOST=.*|HOST=127.0.0.1|" "$ENV_FILE"
   else
     printf 'HOST=127.0.0.1\n' >>"$ENV_FILE"
+  fi
+  # Enable the admin API on existing installs too: fill ADMIN_TOKEN when the
+  # line is missing or empty. A token you set yourself is left untouched.
+  if grep -q '^ADMIN_TOKEN=' "$ENV_FILE"; then
+    if [[ -z "$(sed -n 's/^ADMIN_TOKEN=//p' "$ENV_FILE" | tr -d '[:space:]')" ]]; then
+      sed -i "s|^ADMIN_TOKEN=.*|ADMIN_TOKEN=$(generate_admin_token)|" "$ENV_FILE"
+      log "generated ADMIN_TOKEN in $ENV_FILE (read it with: sudo grep '^ADMIN_TOKEN=' $ENV_FILE)"
+    fi
+  else
+    printf '\nADMIN_TOKEN=%s\n' "$(generate_admin_token)" >>"$ENV_FILE"
+    log "generated ADMIN_TOKEN in $ENV_FILE (read it with: sudo grep '^ADMIN_TOKEN=' $ENV_FILE)"
   fi
 fi
 
@@ -583,6 +600,8 @@ cat <<EOF
   Keys        ${DATA_DIR}/ed25519.pem  (ed25519 signing key — back this up)
 
   Dashboard   ${BASE_URL}
+  Admin       ${BASE_URL}/admin   (sign in with ADMIN_TOKEN)
+  Admin token sudo grep '^ADMIN_TOKEN=' ${ENV_FILE}
   API port    ${API_URL}   (port ${API_PORT}; same routes, /metrics stays private)
 
   Endpoints (also proxied on the dashboard origin)

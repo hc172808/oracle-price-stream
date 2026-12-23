@@ -65,7 +65,11 @@ function send(res, status, body, extraHeaders = {}) {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": config.corsOrigin,
+    // Browsers preflight every PATCH/DELETE/POST carrying Authorization, so the
+    // methods list is required for the admin console to reach /admin/*.
+    "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
     "access-control-allow-headers": "content-type,x-api-key,authorization",
+    "access-control-max-age": "600",
     "cache-control": "no-store",
     ...extraHeaders,
   });

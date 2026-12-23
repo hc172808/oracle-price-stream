@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { assetIdentity, filterAssets, formatPrice, type Feed } from "@/lib/assets";
+import { DEFAULT_ORACLE_URL, browserOracleUrl, normalizeOracleUrl } from "@/lib/oracle-url";
 import {
   historyCsv,
   historyStats,
@@ -21,20 +22,6 @@ import {
   type HistoryPoint,
   type HistoryWindow,
 } from "@/lib/price-history";
-
-const DEFAULT_ORACLE_URL = "http://localhost:8787";
-
-function browserOracleUrl(): string {
-  if (typeof window === "undefined") return DEFAULT_ORACLE_URL;
-  const { hostname, port, protocol, origin } = window.location;
-  const loopback = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(hostname);
-  // Vite's dev server needs to reach the local oracle directly; when served on
-  // 80/443 (nginx) the API is proxied on the same origin.
-  if (loopback && port && !["80", "443"].includes(port)) {
-    return `${protocol}//${hostname}:8787`;
-  }
-  return origin;
-}
 
 function parseFeeds(value: unknown): Feed[] {
   if (!value || typeof value !== "object" || !("prices" in value) || !Array.isArray(value.prices)) {
@@ -345,16 +332,8 @@ export function AssetDashboard() {
     setLoading(true);
     setError(null);
     try {
-      const base = new URL(url.trim());
-      if (
-        !["http:", "https:"].includes(base.protocol) ||
-        base.username ||
-        base.password ||
-        base.search ||
-        base.hash
-      ) {
-        throw new Error("Enter a base URL without credentials, a query, or a fragment.");
-      }
+      const endpoint = normalizeOracleUrl(url);
+      const base = new URL(endpoint);
       if (
         apiKey &&
         base.protocol !== "https:" &&
@@ -362,7 +341,6 @@ export function AssetDashboard() {
       ) {
         throw new Error("Use an HTTPS address when connecting with a customer key.");
       }
-      const endpoint = base.toString().replace(/\/+$/, "");
       const key = apiKey.trim();
       const response = await fetch(`${endpoint}/v1/prices`, {
         headers: key ? { "x-api-key": key } : {},

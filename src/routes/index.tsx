@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AssetDashboard } from "@/components/asset-dashboard";
@@ -128,7 +128,15 @@ function Index() {
               </p>
             </div>
           </div>
-          <span className="font-mono text-xs text-muted-foreground">v1.0.0</span>
+          <div className="flex items-center gap-3">
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+            >
+              <ShieldCheck className="size-3.5" /> Admin
+            </Link>
+            <span className="font-mono text-xs text-muted-foreground">v1.0.0</span>
+          </div>
         </div>
       </header>
       <AssetDashboard />
