@@ -22,6 +22,20 @@ import {
   type HistoryWindow,
 } from "@/lib/price-history";
 
+const DEFAULT_ORACLE_URL = "http://localhost:8787";
+
+function browserOracleUrl(): string {
+  if (typeof window === "undefined") return DEFAULT_ORACLE_URL;
+  const { hostname, port, protocol, origin } = window.location;
+  const loopback = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(hostname);
+  // Vite's dev server needs to reach the local oracle directly; when served on
+  // 80/443 (nginx) the API is proxied on the same origin.
+  if (loopback && port && !["80", "443"].includes(port)) {
+    return `${protocol}//${hostname}:8787`;
+  }
+  return origin;
+}
+
 function parseFeeds(value: unknown): Feed[] {
   if (!value || typeof value !== "object" || !("prices" in value) || !Array.isArray(value.prices)) {
     throw new Error("The server did not return an oracle price list.");
@@ -307,7 +321,8 @@ function AssetTrend({ feed, baseUrl, apiKey }: { feed: Feed; baseUrl: string; ap
 }
 
 export function AssetDashboard() {
-  const [url, setUrl] = useState("http://localhost:8787");
+  const [url, setUrl] = useState(DEFAULT_ORACLE_URL);
+  const [urlEdited, setUrlEdited] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [search, setSearch] = useState("");
@@ -392,6 +407,9 @@ export function AssetDashboard() {
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
+    if (!urlEdited) setUrl(browserOracleUrl());
+  }, [urlEdited]);
+  useEffect(() => {
     if (!auto) return;
     const id = setInterval(() => {
       if (!request.current) void probe();
@@ -446,6 +464,7 @@ export function AssetDashboard() {
             aria-label="Oracle base URL"
             value={url}
             onChange={(event) => {
+              setUrlEdited(true);
               setUrl(event.target.value);
               setAuto(false);
             }}

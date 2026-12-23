@@ -9,6 +9,10 @@
 #   sudo DOMAIN=oracle.example.com \
 #        EMAIL=ops@example.com ./deploy.sh # + nginx vhost + Let's Encrypt TLS
 #
+# Topology after install:
+#   nginx :80/:443  -> dashboard (Node, 127.0.0.1:3000) + API routes on the same origin
+#   nginx :8787     -> API (Node, 127.0.0.1:8788), /metrics stays localhost-only
+#
 # If the application files are not next to this script (standalone deploy.sh, or
 # `curl ... | sudo bash`), it clones them from git first. The default clone
 # source is https://github.com/hc172808/oracle-price-stream.git, so this works
@@ -20,25 +24,38 @@
 #
 #   sudo REPO_TOKEN=github_pat_xxx ./deploy.sh
 #
-# Env overrides: APP_USER APP_DIR PORT SYMBOLS API_KEYS NODE_MAJOR SKIP_NGINX
+# Env overrides: APP_USER APP_DIR DASHBOARD_DIR PORT API_PORT API_INTERNAL_PORT
+#                DASHBOARD_PORT SYMBOLS API_KEYS NODE_MAJOR SKIP_NGINX
 #                SKIP_FIREWALL DOMAIN EMAIL
 #                REPO_URL REPO_REF REPO_DIR REPO_TOKEN DEPLOY_FROM_GIT
 # =============================================================================
 set -Eeuo pipefail
 
 APP_NAME="oracle-feed"
+DASHBOARD_NAME="oracle-dashboard"
 APP_USER="${APP_USER:-oracle}"
 APP_DIR="${APP_DIR:-/opt/oracle-feed}"
+DASHBOARD_DIR="${DASHBOARD_DIR:-/opt/oracle-dashboard}"
 DATA_DIR="/var/lib/${APP_NAME}"
 ENV_FILE="/etc/${APP_NAME}.env"
-PORT="${PORT:-8787}"
+# Public API listener (nginx) and loopback listeners for the two Node processes.
+API_PORT="${API_PORT:-${PORT:-8787}}"
+API_INTERNAL_PORT="${API_INTERNAL_PORT:-8788}"
+DASHBOARD_PORT="${DASHBOARD_PORT:-3000}"
 SYMBOLS="${SYMBOLS:-BTC/USD,ETH/USD,SOL/USD}"
 API_KEYS="${API_KEYS:-}"
-NODE_MAJOR="${NODE_MAJOR:-20}"
+NODE_MAJOR="${NODE_MAJOR:-22}"
 DOMAIN="${DOMAIN:-}"
 EMAIL="${EMAIL:-}"
 SKIP_NGINX="${SKIP_NGINX:-0}"
 SKIP_FIREWALL="${SKIP_FIREWALL:-0}"
+# With nginx in front, the oracle moves to a loopback port so nginx can own the
+# public API port. Without nginx it keeps listening there directly.
+if [[ "$SKIP_NGINX" == "1" ]]; then
+  ORACLE_PORT="$API_PORT"
+else
+  ORACLE_PORT="$API_INTERNAL_PORT"
+fi
 
 # Clone source, used when the application files are not next to this script.
 REPO_URL="${REPO_URL:-https://github.com/hc172808/oracle-price-stream.git}"
@@ -114,20 +131,14 @@ install -d -o "$APP_USER" -g "$APP_USER" -m 0750 "$DATA_DIR"
 # ------------------------------------------------------------------- 5. code
 # Three ways in: a git checkout, an uploaded copy of oracle/, or a lone
 # deploy.sh. In the last case the application files are not on disk, so clone
-# them from git before syncing.
+# them from git before syncing. The dashboard lives at the repo root, so the
+# full repo root is resolved separately from the API directory.
 has_source() { [[ -n "$1" && -f "$1/src/server.js" ]]; }
+has_dashboard() { [[ -n "$1" && -f "$1/package.json" && -f "$1/vite.config.ts" && -f "$1/src/start.ts" ]]; }
 
-if [[ "$DEPLOY_FROM_GIT" == "1" ]]; then
-  log "DEPLOY_FROM_GIT=1 — ignoring local files, cloning from $REPO_URL"
-  SRC_DIR=""
-elif has_source "$SRC_DIR"; then
-  log "using application files from $SRC_DIR"
-else
-  log "application files not found next to deploy.sh — cloning from git"
-  SRC_DIR=""
-fi
-
-if [[ -z "$SRC_DIR" ]]; then
+REPO_READY=0
+ensure_repo() {
+  [[ $REPO_READY -eq 1 ]] && return 0
   command -v git >/dev/null 2>&1 || die "git is required to clone $REPO_URL"
   [[ -n "$REPO_URL" ]] || die "no local application files and REPO_URL is empty"
 
@@ -154,6 +165,27 @@ if [[ -z "$SRC_DIR" ]]; then
     git clone --depth 1 --branch "$REPO_REF" "$CLONE_URL" "$REPO_DIR" >/dev/null
   fi
   git -C "$REPO_DIR" remote set-url origin "$REPO_URL" 2>/dev/null || true
+  REPO_READY=1
+}
+
+DASHBOARD_SRC=""
+if [[ "$DEPLOY_FROM_GIT" == "1" ]]; then
+  log "DEPLOY_FROM_GIT=1 — ignoring local files, cloning from $REPO_URL"
+  SRC_DIR=""
+elif has_source "$SRC_DIR"; then
+  log "using application files from $SRC_DIR"
+  if has_dashboard "$SRC_DIR"; then
+    DASHBOARD_SRC="$SRC_DIR"
+  elif has_dashboard "$(dirname "$SRC_DIR")"; then
+    DASHBOARD_SRC="$(cd "$(dirname "$SRC_DIR")" && pwd)"
+  fi
+else
+  log "application files not found next to deploy.sh — cloning from git"
+  SRC_DIR=""
+fi
+
+if [[ -z "$SRC_DIR" ]]; then
+  ensure_repo
   # The app lives in oracle/ inside the repo; fall back to the repo root.
   if has_source "$REPO_DIR/oracle"; then
     SRC_DIR="$REPO_DIR/oracle"
@@ -163,6 +195,14 @@ if [[ -z "$SRC_DIR" ]]; then
     die "cloned repo has no src/server.js — fix REPO_URL/REPO_REF or set REPO_DIR"
   fi
   log "using cloned source at $SRC_DIR"
+  if has_dashboard "$REPO_DIR"; then DASHBOARD_SRC="$REPO_DIR"; fi
+fi
+
+if [[ -z "$DASHBOARD_SRC" ]]; then
+  log "dashboard source not found next to deploy.sh — cloning from git"
+  ensure_repo
+  has_dashboard "$REPO_DIR" || die "dashboard source (package.json, vite.config.ts, src/) missing — fix REPO_URL/REPO_REF or set REPO_DIR"
+  DASHBOARD_SRC="$REPO_DIR"
 fi
 
 log "syncing application to $APP_DIR"
@@ -177,13 +217,36 @@ if [[ -f "$APP_DIR/package-lock.json" ]]; then
   sudo -u "$APP_USER" npm --prefix "$APP_DIR" ci --omit=dev >/dev/null 2>&1 || true
 fi
 
+# The dashboard is a TanStack Start app built to a self-contained Nitro Node
+# server (.output/server/index.mjs). node_modules + .output are kept across
+# deploys; only source files are re-synced.
+install -d -o "$APP_USER" -g "$APP_USER" -m 0755 "$DASHBOARD_DIR"
+log "syncing dashboard source to $DASHBOARD_DIR"
+rsync -a --delete \
+  --exclude '.git' --exclude 'node_modules' --exclude '.output' --exclude 'dist' \
+  --exclude '.nitro' --exclude '.vinxi' --exclude '.env*.local' \
+  --exclude 'oracle' --exclude 'docker' --exclude '.github' \
+  "$DASHBOARD_SRC/" "$DASHBOARD_DIR/"
+chown -R "$APP_USER:$APP_USER" "$DASHBOARD_DIR"
+
+log "building dashboard (npm install + npm run build)"
+if command -v bun >/dev/null 2>&1 && [[ -f "$DASHBOARD_DIR/bun.lock" ]]; then
+  sudo -u "$APP_USER" env HOME="/home/$APP_USER" \
+    bash -c "cd '$DASHBOARD_DIR' && bun install --frozen-lockfile && bun run build"
+else
+  sudo -u "$APP_USER" env HOME="/home/$APP_USER" \
+    bash -c "cd '$DASHBOARD_DIR' && npm install --no-audit --no-fund && npm run build"
+fi
+[[ -f "$DASHBOARD_DIR/.output/server/index.mjs" ]] || die "dashboard build did not produce .output/server/index.mjs"
+log "dashboard built"
+
 # --------------------------------------------------------------------- 6. env
 if [[ ! -f "$ENV_FILE" ]]; then
   log "writing $ENV_FILE"
   cat >"$ENV_FILE" <<EOF
 NODE_ENV=production
 HOST=127.0.0.1
-PORT=${PORT}
+PORT=${ORACLE_PORT}
 SYMBOLS=${SYMBOLS}
 POLL_INTERVAL_MS=10000
 STALENESS_MS=60000
@@ -220,6 +283,19 @@ EOF
   chown root:"$APP_USER" "$ENV_FILE"
 else
   log "keeping existing $ENV_FILE"
+  # The oracle now listens behind nginx so nginx owns the public API port.
+  # Keep the listener settings managed by this script in sync; everything else
+  # in the env file is left untouched.
+  if grep -q '^PORT=' "$ENV_FILE"; then
+    sed -i "s|^PORT=.*|PORT=${ORACLE_PORT}|" "$ENV_FILE"
+  else
+    printf '\nPORT=%s\n' "${ORACLE_PORT}" >>"$ENV_FILE"
+  fi
+  if grep -q '^HOST=' "$ENV_FILE"; then
+    sed -i "s|^HOST=.*|HOST=127.0.0.1|" "$ENV_FILE"
+  else
+    printf 'HOST=127.0.0.1\n' >>"$ENV_FILE"
+  fi
 fi
 
 # ----------------------------------------------------------------- 7. systemd
@@ -266,19 +342,73 @@ LimitNOFILE=65535
 WantedBy=multi-user.target
 EOF
 
+cat >"/etc/systemd/system/${DASHBOARD_NAME}.service" <<EOF
+[Unit]
+Description=Oracle Price Feed dashboard
+Documentation=https://github.com/hc172808/oracle-price-stream
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=${APP_USER}
+Group=${APP_USER}
+WorkingDirectory=${DASHBOARD_DIR}
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=${DASHBOARD_PORT}
+Environment=NITRO_HOST=127.0.0.1
+Environment=NITRO_PORT=${DASHBOARD_PORT}
+ExecStart=/usr/bin/env node ${DASHBOARD_DIR}/.output/server/index.mjs
+Restart=always
+RestartSec=3
+StartLimitBurst=0
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${DASHBOARD_NAME}
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 systemctl daemon-reload
-systemctl enable "${APP_NAME}.service" >/dev/null
+systemctl enable "${APP_NAME}.service" "${DASHBOARD_NAME}.service" >/dev/null
 systemctl restart "${APP_NAME}.service"
+systemctl restart "${DASHBOARD_NAME}.service"
 
 # -------------------------------------------------------------- 8. healthcheck
 log "waiting for health endpoint"
 HEALTHY=0
 for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then HEALTHY=1; break; fi
+  if curl -fsS "http://127.0.0.1:${ORACLE_PORT}/health" >/dev/null 2>&1; then HEALTHY=1; break; fi
   sleep 1
 done
 [[ $HEALTHY -eq 1 ]] || { journalctl -u "${APP_NAME}" -n 40 --no-pager; die "service did not become healthy"; }
 log "service healthy"
+
+log "waiting for dashboard"
+DASH_HEALTHY=0
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:${DASHBOARD_PORT}/" >/dev/null 2>&1; then DASH_HEALTHY=1; break; fi
+  sleep 1
+done
+[[ $DASH_HEALTHY -eq 1 ]] || { journalctl -u "${DASHBOARD_NAME}" -n 40 --no-pager; die "dashboard did not become healthy"; }
+log "dashboard healthy"
 
 # ------------------------------------------------------------------- 9. nginx
 if [[ "$SKIP_NGINX" != "1" ]]; then
@@ -286,9 +416,70 @@ if [[ "$SKIP_NGINX" != "1" ]]; then
   if [[ $PKG == apt ]]; then apt-get install -y -qq nginx >/dev/null; else dnf install -y -q nginx >/dev/null; fi
   SERVER_NAME="${DOMAIN:-_}"
   CONF_DIR=/etc/nginx/conf.d
+  install -d -m 0755 /etc/nginx/snippets
+
+  cat >"/etc/nginx/snippets/${APP_NAME}-api-proxy.conf" <<EOF
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_set_header Host \$host;
+proxy_set_header X-Real-IP \$remote_addr;
+proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto \$scheme;
+proxy_read_timeout 30s;
+EOF
+
+  cat >"/etc/nginx/snippets/${APP_NAME}-dashboard-proxy.conf" <<EOF
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_set_header Host \$host;
+proxy_set_header X-Real-IP \$remote_addr;
+proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto \$scheme;
+proxy_read_timeout 60s;
+EOF
+
   cat >"${CONF_DIR}/${APP_NAME}.conf" <<EOF
 limit_req_zone \$binary_remote_addr zone=oracle_rl:10m rate=10r/s;
+limit_req_zone \$binary_remote_addr zone=oracle_web_rl:10m rate=30r/s;
 
+upstream oracle_api {
+    server 127.0.0.1:${ORACLE_PORT};
+    keepalive 16;
+}
+
+upstream oracle_dashboard {
+    server 127.0.0.1:${DASHBOARD_PORT};
+    keepalive 16;
+}
+
+# Public API on port ${API_PORT}. /metrics stays private.
+server {
+    listen ${API_PORT};
+    listen [::]:${API_PORT};
+    server_name _;
+
+    access_log /var/log/nginx/${APP_NAME}.access.log;
+    error_log  /var/log/nginx/${APP_NAME}.error.log;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    location /metrics {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        proxy_pass http://oracle_api;
+    }
+
+    location / {
+        limit_req zone=oracle_rl burst=20 nodelay;
+        proxy_pass http://oracle_api;
+        include /etc/nginx/snippets/${APP_NAME}-api-proxy.conf;
+    }
+}
+
+# Dashboard on ports 80/443. API routes are proxied on the same origin so the
+# dashboard works over HTTPS without mixed content or CORS issues.
 server {
     listen 80;
     listen [::]:80;
@@ -299,31 +490,44 @@ server {
 
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
-    add_header Referrer-Policy no-referrer always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
 
     # Keep Prometheus scraping private.
     location /metrics {
-        allow 127.0.0.1;
-        allow ::1;
         deny all;
-        proxy_pass http://127.0.0.1:${PORT};
+    }
+
+    location = /health {
+        proxy_pass http://oracle_api;
+        include /etc/nginx/snippets/${APP_NAME}-api-proxy.conf;
+    }
+
+    location = /pubkey {
+        proxy_pass http://oracle_api;
+        include /etc/nginx/snippets/${APP_NAME}-api-proxy.conf;
+    }
+
+    location /v1/ {
+        limit_req zone=oracle_rl burst=20 nodelay;
+        proxy_pass http://oracle_api;
+        include /etc/nginx/snippets/${APP_NAME}-api-proxy.conf;
+    }
+
+    location /admin/ {
+        proxy_pass http://oracle_api;
+        include /etc/nginx/snippets/${APP_NAME}-api-proxy.conf;
     }
 
     location / {
-        limit_req zone=oracle_rl burst=20 nodelay;
-        proxy_pass http://127.0.0.1:${PORT};
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_read_timeout 30s;
+        limit_req zone=oracle_web_rl burst=100 nodelay;
+        proxy_pass http://oracle_dashboard;
+        include /etc/nginx/snippets/${APP_NAME}-dashboard-proxy.conf;
     }
 }
 EOF
   [[ -f /etc/nginx/sites-enabled/default ]] && rm -f /etc/nginx/sites-enabled/default
   nginx -t >/dev/null && systemctl enable --now nginx >/dev/null && systemctl reload nginx
-  log "nginx active on port 80"
+  log "nginx active: dashboard on ports 80/443, API on port ${API_PORT}"
 
   if [[ -n "$DOMAIN" && -n "$EMAIL" ]]; then
     log "requesting Let's Encrypt certificate for $DOMAIN"
@@ -342,6 +546,7 @@ if [[ "$SKIP_FIREWALL" != "1" ]] && command -v ufw >/dev/null 2>&1; then
   ufw allow OpenSSH >/dev/null 2>&1 || ufw allow 22/tcp >/dev/null 2>&1 || true
   ufw allow 80/tcp  >/dev/null 2>&1 || true
   ufw allow 443/tcp >/dev/null 2>&1 || true
+  ufw allow "${API_PORT}/tcp" >/dev/null 2>&1 || true
   ufw --force enable >/dev/null 2>&1 || true
 fi
 
@@ -361,20 +566,26 @@ cat >"/etc/logrotate.d/${APP_NAME}" <<EOF
 EOF
 
 # ------------------------------------------------------------------ 12. report
-PUBKEY="$(curl -fsS "http://127.0.0.1:${PORT}/pubkey" | jq -r '.publicKey' 2>/dev/null | head -n 2 | tail -n 1 || true)"
-BASE_URL="http://$(hostname -I 2>/dev/null | awk '{print $1}')"
+PUBKEY="$(curl -fsS "http://127.0.0.1:${ORACLE_PORT}/pubkey" | jq -r '.publicKey' 2>/dev/null | head -n 2 | tail -n 1 || true)"
+HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+BASE_URL="http://${HOST_IP}"
 [[ -n "$DOMAIN" ]] && BASE_URL="https://${DOMAIN}"
+API_URL="http://${HOST_IP}:${API_PORT}"
 
 cat <<EOF
 
   Oracle Price Feed deployed
 
   Service     systemctl status ${APP_NAME}
-  Logs        journalctl -u ${APP_NAME} -f
+  Dashboard   systemctl status ${DASHBOARD_NAME}   (${DASHBOARD_DIR})
+  Logs        journalctl -u ${APP_NAME} -f  /  journalctl -u ${DASHBOARD_NAME} -f
   Config      ${ENV_FILE}   (edit, then: systemctl restart ${APP_NAME})
   Keys        ${DATA_DIR}/ed25519.pem  (ed25519 signing key — back this up)
 
-  Endpoints
+  Dashboard   ${BASE_URL}
+  API port    ${API_URL}   (port ${API_PORT}; same routes, /metrics stays private)
+
+  Endpoints (also proxied on the dashboard origin)
     ${BASE_URL}/health
     ${BASE_URL}/v1/prices
     ${BASE_URL}/v1/price/BTC-USD

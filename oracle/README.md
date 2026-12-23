@@ -45,6 +45,14 @@ sudo REPO_REF=v1.2.0 ./deploy.sh                   # a tag instead of main
 sudo REPO_TOKEN=github_pat_xxx ./deploy.sh         # private repo
 ```
 
+`deploy.sh` also builds the dashboard (TanStack Start, Node server in
+`/opt/oracle-dashboard`) and configures nginx so the dashboard is served on
+ports 80/443 while the API stays reachable on port 8787 (API routes are also
+proxied on the dashboard origin). For Docker, `docker compose up -d --build`
+serves the dashboard on 80/443 and the API on 8787; mount real certificates at
+`docker/certs/fullchain.pem` and `docker/certs/privkey.pem` to replace the
+generated self-signed pair.
+
 The clone lands in `/opt/oracle-feed-src` and is fetched + reset on later runs,
 so re-deploying from git always picks up the latest commit of `REPO_REF`.
 `REPO_TOKEN` is a read-only GitHub token (fine-grained PAT with `Contents: Read`)
@@ -58,11 +66,13 @@ Useful overrides:
 | `MIN_SOURCES_FX` / `_EQUITY` / `_COMMODITY` | `2` | Per-class quorum (crypto uses `MIN_SOURCES`) |
 | `TWELVEDATA_API_KEY`, `FINNHUB_API_KEY` | empty | Enable keyed FX/equity/metal adapters |
 | `EXTRA_SOURCES` | empty | Paths to ESM modules exporting custom adapters |
-| `PORT` | `8787` | Upstream port behind nginx |
+| `API_PORT` (or `PORT`) | `8787` | Public API port served by nginx |
+| `API_INTERNAL_PORT` | `8788` | Loopback port the oracle process listens on behind nginx |
+| `DASHBOARD_PORT` | `3000` | Loopback port for the dashboard Node server |
 | `API_KEYS` | empty (public) | Comma-separated keys for `x-api-key` |
-| `SKIP_NGINX` | `0` | Set `1` to run bare on `PORT` |
+| `SKIP_NGINX` | `0` | Set `1` to run the oracle bare on `API_PORT` |
 | `SKIP_FIREWALL` | `0` | Set `1` to leave ufw alone |
-| `NODE_MAJOR` | `20` | Node.js major version |
+| `NODE_MAJOR` | `22` | Node.js major version (Vite 8 needs >= 20.19 or 22.12) |
 | `REPO_URL` | `https://github.com/hc172808/oracle-price-stream.git` | Clone source when files are missing |
 | `REPO_REF` | `main` | Branch or tag to clone |
 | `REPO_DIR` | `/opt/oracle-feed-src` | Where the clone lives |
