@@ -58,8 +58,8 @@ Only call it over HTTPS. Better: block `/admin/` in nginx for everything but you
 
 ## 3. Security checklist
 
-- [ ] TLS on (`DOMAIN=… EMAIL=… ./deploy.sh`), port 8787 never exposed (binds 127.0.0.1)
-- [ ] Firewall: only 22/80/443 open (`ufw status`); SSH by key only, root login off
+- [ ] TLS on (`DOMAIN=… EMAIL=… ./deploy.sh`); oracle process stays on 127.0.0.1:8788 behind nginx, which serves the dashboard on 80/443 and the API on 8787
+- [ ] Firewall: only 22/80/443/8787 open (`ufw status`); SSH by key only, root login off
 - [ ] Back up `/var/lib/oracle-feed/ed25519.pem`, `customers.json` and `history.json` to encrypted offline storage
 - [ ] `/etc/oracle-feed.env` is `0640 root:oracle` — it holds SMTP password and admin token
 - [ ] Alerts configured (`ALERT_WEBHOOK_URL` / `ALERT_EMAIL_TO`) and a test alert received
@@ -71,7 +71,8 @@ Only call it over HTTPS. Better: block `/admin/` in nginx for everything but you
 
 | Task | Command |
 | --- | --- |
-| Status / logs | `systemctl status oracle-feed` · `journalctl -u oracle-feed -f` |
+| Status / logs | `systemctl status oracle-feed oracle-dashboard` · `journalctl -u oracle-feed -f` |
+| Dashboard | `https://your-domain/` · rebuild+restart with `sudo ./deploy.sh` |
 | Health | `curl -s localhost:8787/health \| jq` |
 | Upgrade | `git pull && sudo ./deploy.sh` (config, keys and customers are kept) |
 | Reload customers | `sudo systemctl reload oracle-feed` |
