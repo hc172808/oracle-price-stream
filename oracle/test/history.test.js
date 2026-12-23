@@ -14,7 +14,15 @@ function directory(t) {
 
 test("accepted prices persist across a feed engine restart without becoming fresh reports", async (t) => {
   const historyPath = join(directory(t), "history.json");
-  const cfg = { historyPath, symbols: ["BTC/USD"], historySize: 720, minSources: 3, maxDeviationPct: 5, maxJumpPct: 10, stalenessMs: 60000 };
+  const cfg = {
+    historyPath,
+    symbols: ["BTC/USD"],
+    historySize: 720,
+    minSources: 3,
+    maxDeviationPct: 5,
+    maxJumpPct: 10,
+    stalenessMs: 60000,
+  };
   const sources = ["a", "b", "c"].map((id) => ({ id, fetchPrice: async () => 100 }));
   const first = new FeedEngine(cfg, null, sources);
   await first.pollSymbol("BTC/USD");
@@ -31,7 +39,10 @@ test("history retention is bounded per symbol, both before and after restart", (
   for (const ts of [1, 2, 3]) store.append("BTC/USD", { ts, price: 100 + ts });
   store.append("ETH/USD", { ts: 1, price: 10 });
   const restored = new HistoryStore(path, ["BTC/USD", "ETH/USD"], 2);
-  assert.deepEqual(restored.points.get("BTC/USD"), [{ ts: 2, price: 102 }, { ts: 3, price: 103 }]);
+  assert.deepEqual(restored.points.get("BTC/USD"), [
+    { ts: 2, price: 102 },
+    { ts: 3, price: 103 },
+  ]);
   assert.equal(restored.points.get("ETH/USD").length, 1);
   assert.equal(new HistoryStore(path, ["BTC/USD"], 1).points.get("BTC/USD").length, 1);
 });
@@ -60,13 +71,28 @@ test("a failed write keeps the old snapshot intact and exposes unhealthy storage
 
 test("held jumps and failed quorum never become history observations", async (t) => {
   let price = 100;
-  const cfg = { historyPath: join(directory(t), "history.json"), symbols: ["BTC/USD"], historySize: 720, minSources: 3, maxDeviationPct: 5, maxJumpPct: 10, stalenessMs: 60000 };
-  const engine = new FeedEngine(cfg, null, ["a", "b", "c"].map((id) => ({ id, fetchPrice: async () => price })));
+  const cfg = {
+    historyPath: join(directory(t), "history.json"),
+    symbols: ["BTC/USD"],
+    historySize: 720,
+    minSources: 3,
+    maxDeviationPct: 5,
+    maxJumpPct: 10,
+    stalenessMs: 60000,
+  };
+  const engine = new FeedEngine(
+    cfg,
+    null,
+    ["a", "b", "c"].map((id) => ({ id, fetchPrice: async () => price })),
+  );
   await engine.pollSymbol("BTC/USD");
   price = 120;
   await engine.pollSymbol("BTC/USD");
   price = null;
   await engine.pollSymbol("BTC/USD");
   assert.equal(engine.getHistory("BTC/USD").length, 1);
-  assert.equal(new HistoryStore(cfg.historyPath, cfg.symbols, 720).points.get("BTC/USD")[0].price, 100);
+  assert.equal(
+    new HistoryStore(cfg.historyPath, cfg.symbols, 720).points.get("BTC/USD")[0].price,
+    100,
+  );
 });

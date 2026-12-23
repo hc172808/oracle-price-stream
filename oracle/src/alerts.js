@@ -39,7 +39,8 @@ export class Alerter {
     if (this.config.alertEmailTo.length && this.config.smtpHost) tasks.push(this.#email(entry));
     const results = await Promise.allSettled(tasks);
     for (const r of results) {
-      if (r.status === "rejected") console.error("[alert] delivery failed:", r.reason?.message || r.reason);
+      if (r.status === "rejected")
+        console.error("[alert] delivery failed:", r.reason?.message || r.reason);
     }
   }
 
@@ -108,7 +109,7 @@ function sendMail(config, { to, subject, body }) {
 
     const steps = [
       `EHLO oracle-price-feed`,
-      config.smtpUser ? "STARTTLS" : null,
+      config.smtpUser && !implicitTls ? "STARTTLS" : null,
       config.smtpUser ? "AUTH LOGIN" : null,
       config.smtpUser ? Buffer.from(config.smtpUser).toString("base64") : null,
       config.smtpUser ? Buffer.from(config.smtpPass).toString("base64") : null,
@@ -122,6 +123,7 @@ function sendMail(config, { to, subject, body }) {
     const finish = (err) => {
       if (done) return;
       done = true;
+      clearTimeout(timer);
       try {
         socket.end();
       } catch {
@@ -133,31 +135,32 @@ function sendMail(config, { to, subject, body }) {
     const timer = setTimeout(() => finish(new Error("smtp timeout")), 15000);
 
     const wire = (sock) => {
-      sock.setEncoding("utf8");
       sock.on("error", (e) => {
-        clearTimeout(timer);
         finish(e);
       });
-      sock.on("data", (chunk) => {
-        buffer += chunk;
-        if (!/\r\n$/.test(buffer)) return;
-        const lines = buffer.trim().split("\r\n");
-        const last = lines[lines.length - 1];
+      const onData = (chunk) => {
+        buffer += chunk.toString("utf8");
+        // A multiline reply is only complete once a final "NNN " line arrives.
+        if (!buffer.endsWith("\r\n")) return;
+        const lines = buffer.split("\r\n");
+        const last = lines[lines.length - 2];
+        if (!last || !/^\d{3} /.test(last)) return;
         buffer = "";
         const code = Number(last.slice(0, 3));
         if (code >= 400) {
-          clearTimeout(timer);
           return finish(new Error(`smtp ${last}`));
         }
 
         const next = steps[stage++];
         if (next === undefined) {
-          clearTimeout(timer);
           return finish();
         }
         if (next === "STARTTLS") {
+          if (code !== 220) return finish(new Error(`smtp ${last}`));
+          sock.removeListener("data", onData);
           sock.write("STARTTLS\r\n");
-          sock.once("data", () => {
+          sock.once("data", (reply) => {
+            if (!/^220 /.test(reply)) return finish(new Error(`smtp ${String(reply).trim()}`));
             const secure = tls.connect({ socket: sock, servername: config.smtpHost }, () => {
               secure.write("EHLO oracle-price-feed\r\n");
             });
@@ -167,7 +170,8 @@ function sendMail(config, { to, subject, body }) {
           return;
         }
         sock.write(next + "\r\n");
-      });
+      };
+      sock.on("data", onData);
     };
 
     wire(socket);

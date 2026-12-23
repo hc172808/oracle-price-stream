@@ -18,7 +18,16 @@ export class FeedEngine {
     this.round = 0;
     this.timer = null;
     for (const s of srcs) {
-      this.sourceHealth.set(s.id, { ok: 0, fail: 0, rejected: 0, lastError: null, lastLatencyMs: null, reputation: 1, weight: this.#weightOf(s), assetClasses: s.assetClasses ?? ["crypto"] });
+      this.sourceHealth.set(s.id, {
+        ok: 0,
+        fail: 0,
+        rejected: 0,
+        lastError: null,
+        lastLatencyMs: null,
+        reputation: 1,
+        weight: this.#weightOf(s),
+        assetClasses: s.assetClasses ?? ["crypto"],
+      });
     }
   }
 
@@ -56,7 +65,9 @@ export class FeedEngine {
   }
 
   #minSourcesFor(assetClass) {
-    return assetClass === "crypto" ? this.config.minSources : (this.config.minSourcesByClass?.[assetClass] ?? this.config.minSources);
+    return assetClass === "crypto"
+      ? this.config.minSources
+      : (this.config.minSourcesByClass?.[assetClass] ?? this.config.minSources);
   }
 
   #classFields(symbol) {
@@ -67,23 +78,26 @@ export class FeedEngine {
   async pollSymbol(symbol) {
     const assetClass = this.assetClassOf(symbol);
     const results = await Promise.all(
-      this.sources.filter((s) => servesClass(s, assetClass)).map(async (s) => {
-        const started = Date.now();
-        const health = this.sourceHealth.get(s.id);
-        try {
-          const result = await s.fetchPrice(symbol, { assetClass });
-          health.lastLatencyMs = Date.now() - started;
-          const { price, volume = null } = typeof result === "number" ? { price: result } : (result ?? {});
-          if (price == null) throw new Error("no price");
-          health.ok += 1;
-          return { source: s.id, price, volume, weight: this.effectiveWeight(s.id) };
-        } catch (err) {
-          health.fail += 1;
-          health.lastError = String(err?.message || err);
-          this.#score(health, 0);
-          return { source: s.id, price: null, error: health.lastError };
-        }
-      }),
+      this.sources
+        .filter((s) => servesClass(s, assetClass))
+        .map(async (s) => {
+          const started = Date.now();
+          const health = this.sourceHealth.get(s.id);
+          try {
+            const result = await s.fetchPrice(symbol, { assetClass });
+            health.lastLatencyMs = Date.now() - started;
+            const { price, volume = null } =
+              typeof result === "number" ? { price: result } : (result ?? {});
+            if (price == null) throw new Error("no price");
+            health.ok += 1;
+            return { source: s.id, price, volume, weight: this.effectiveWeight(s.id) };
+          } catch (err) {
+            health.fail += 1;
+            health.lastError = String(err?.message || err);
+            this.#score(health, 0);
+            return { source: s.id, price: null, error: health.lastError };
+          }
+        }),
     );
 
     const agg = aggregate(results, {
@@ -106,11 +120,25 @@ export class FeedEngine {
 
     if (agg.price == null) {
       if (previous) {
-        this.state.set(symbol, { ...previous, stale: true, lastAttemptAt: ts, lastError: agg.reason });
+        this.state.set(symbol, {
+          ...previous,
+          stale: true,
+          lastAttemptAt: ts,
+          lastError: agg.reason,
+        });
       } else {
-        this.state.set(symbol, { symbol, ...this.#classFields(symbol), price: null, stale: true, lastAttemptAt: ts, lastError: agg.reason });
+        this.state.set(symbol, {
+          symbol,
+          ...this.#classFields(symbol),
+          price: null,
+          stale: true,
+          lastAttemptAt: ts,
+          lastError: agg.reason,
+        });
       }
-      this.#alert(`stale:${symbol}`, "critical", `${symbol} feed has no valid price`, { reason: agg.reason });
+      this.#alert(`stale:${symbol}`, "critical", `${symbol} feed has no valid price`, {
+        reason: agg.reason,
+      });
       return;
     }
 
@@ -120,7 +148,12 @@ export class FeedEngine {
     rs.rejected += agg.rejected?.length ? 1 : 0;
     if (rs.rounds >= 20) {
       if (rs.rejected / rs.rounds > this.config.alertRejectRatio)
-        this.#alert(`outliers:${symbol}`, "warning", `${symbol} outlier rejection rate ${Math.round((rs.rejected / rs.rounds) * 100)}%`, { rejected: agg.rejected });
+        this.#alert(
+          `outliers:${symbol}`,
+          "warning",
+          `${symbol} outlier rejection rate ${Math.round((rs.rejected / rs.rounds) * 100)}%`,
+          { rejected: agg.rejected },
+        );
       rs.rounds = 0;
       rs.rejected = 0;
     }
@@ -131,9 +164,19 @@ export class FeedEngine {
     if (previous?.price) {
       const jumpPct = Math.abs((agg.price - previous.price) / previous.price) * 100;
       if (jumpPct > this.config.maxJumpPct && !previous.pendingJump) {
-        this.state.set(symbol, { ...previous, pendingJump: true, lastAttemptAt: ts, lastError: "jump_guard" });
+        this.state.set(symbol, {
+          ...previous,
+          pendingJump: true,
+          lastAttemptAt: ts,
+          lastError: "jump_guard",
+        });
         console.warn(`[feed] ${symbol} jump ${jumpPct.toFixed(2)}% held for confirmation`);
-        this.#alert(`breaker:${symbol}`, "critical", `${symbol} circuit breaker tripped (${jumpPct.toFixed(2)}% jump)`, { previous: previous.price, candidate: agg.price });
+        this.#alert(
+          `breaker:${symbol}`,
+          "critical",
+          `${symbol} circuit breaker tripped (${jumpPct.toFixed(2)}% jump)`,
+          { previous: previous.price, candidate: agg.price },
+        );
         return;
       }
     }
@@ -152,14 +195,22 @@ export class FeedEngine {
       timestamp: ts,
     };
 
-    const report = { ...body, assetType: ASSET_LABELS[assetClass], pendingJump: false, stale: false, signature: signPayload(body) };
+    const report = {
+      ...body,
+      assetType: ASSET_LABELS[assetClass],
+      pendingJump: false,
+      stale: false,
+      signature: signPayload(body),
+    };
     this.state.set(symbol, report);
 
     try {
       this.historyStore.append(symbol, { ts, price: body.price });
     } catch (err) {
       console.error("[feed] history save failed", err.message);
-      this.#alert("history:storage", "critical", "Price history could not be saved", { reason: err.message });
+      this.#alert("history:storage", "critical", "Price history could not be saved", {
+        reason: err.message,
+      });
     }
   }
 
@@ -167,7 +218,12 @@ export class FeedEngine {
     await Promise.all(this.config.symbols.map((s) => this.pollSymbol(s)));
     for (const f of this.all()) {
       if (f.stale && f.price != null)
-        this.#alert(`stale:${f.symbol}`, "warning", `${f.symbol} feed is stale (${Math.round(f.ageMs / 1000)}s old)`, { ageMs: f.ageMs });
+        this.#alert(
+          `stale:${f.symbol}`,
+          "warning",
+          `${f.symbol} feed is stale (${Math.round(f.ageMs / 1000)}s old)`,
+          { ageMs: f.ageMs },
+        );
     }
   }
 
@@ -212,7 +268,12 @@ export class FeedEngine {
     const feeds = this.all();
     const healthy = feeds.filter((f) => f.price != null && !f.stale).length;
     return {
-      status: healthy === this.config.symbols.length && !this.historyStore.lastError ? "healthy" : healthy > 0 ? "degraded" : "down",
+      status:
+        healthy === this.config.symbols.length && !this.historyStore.lastError
+          ? "healthy"
+          : healthy > 0
+            ? "degraded"
+            : "down",
       historyPersistence: this.historyStore.health(),
       feeds: this.config.symbols.length,
       healthyFeeds: healthy,

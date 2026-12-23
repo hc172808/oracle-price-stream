@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AssetDashboard } from "@/components/asset-dashboard";
@@ -41,7 +41,11 @@ const ENDPOINTS: { method: string; path: string; desc: string }[] = [
   { method: "GET", path: "/health", desc: "Status plus per-source success and failure counters" },
   { method: "GET", path: "/v1/prices", desc: "Every configured feed in one response" },
   { method: "GET", path: "/v1/price/BTC-USD", desc: "Single signed price report" },
-  { method: "GET", path: "/v1/history/BTC-USD", desc: "Persistent accepted price history, oldest first" },
+  {
+    method: "GET",
+    path: "/v1/history/BTC-USD",
+    desc: "Persistent accepted price history, oldest first",
+  },
   { method: "GET", path: "/pubkey", desc: "Ed25519 public key used to verify reports" },
   { method: "GET", path: "/metrics", desc: "Prometheus exposition, localhost-only via nginx" },
 ];
@@ -117,16 +121,34 @@ function Index() {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-5 py-6">
           <div className="flex items-center gap-3">
             <RadioTower className="size-7 text-primary" />
-            <div><h1 className="text-xl font-semibold">Oracle Price Feed</h1><p className="mt-1 font-mono text-xs text-muted-foreground">Multi-source · Ed25519 signed</p></div>
+            <div>
+              <h1 className="text-xl font-semibold">Oracle Price Feed</h1>
+              <p className="mt-1 font-mono text-xs text-muted-foreground">
+                Multi-source · Ed25519 signed
+              </p>
+            </div>
           </div>
-          <span className="font-mono text-xs text-muted-foreground">v1.0.0</span>
+          <div className="flex items-center gap-3">
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+            >
+              <ShieldCheck className="size-3.5" /> Admin
+            </Link>
+            <span className="font-mono text-xs text-muted-foreground">v1.0.0</span>
+          </div>
         </div>
       </header>
       <AssetDashboard />
       <section className="border-t border-border">
         <div className="mx-auto max-w-5xl px-5 py-8">
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Deploy your oracle</h2><CopyButton value={DEPLOY_CMD} label="Copy deploy command" /></div>
-          <pre className="mt-4 overflow-x-auto font-mono text-xs text-primary"><code>{DEPLOY_CMD}</code></pre>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">Deploy your oracle</h2>
+            <CopyButton value={DEPLOY_CMD} label="Copy deploy command" />
+          </div>
+          <pre className="mt-4 overflow-x-auto font-mono text-xs text-primary">
+            <code>{DEPLOY_CMD}</code>
+          </pre>
         </div>
       </section>
 

@@ -14,4 +14,19 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  vite: {
+    // Dev-only: the preview has no nginx in front, so proxy the oracle's own
+    // routes (never served by this app's router) to a local oracle process.
+    // /admin/customers* is proxied, while the /admin page stays with the app.
+    server: {
+      proxy: {
+        "/v1": { target: "http://127.0.0.1:8787", changeOrigin: true },
+        "/admin/customers": { target: "http://127.0.0.1:8787", changeOrigin: true },
+        "/health": { target: "http://127.0.0.1:8787", changeOrigin: true },
+        "/healthz": { target: "http://127.0.0.1:8787", changeOrigin: true },
+        "/pubkey": { target: "http://127.0.0.1:8787", changeOrigin: true },
+        "/metrics": { target: "http://127.0.0.1:8787", changeOrigin: true },
+      },
+    },
+  },
 });

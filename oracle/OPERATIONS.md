@@ -39,9 +39,22 @@ Customers send the key as `x-api-key: ok_live_…` (or `?api_key=`, avoid in log
 `x-ratelimit-remaining` and `x-quota-day-remaining`; over-limit returns `429` with `retry-after`.
 Customers check their own usage at `GET /v1/usage`. Usage counts are saved every 30 s and on shutdown.
 
-### Admin API (optional)
+### Admin console and API
 
-Set `ADMIN_TOKEN` (`openssl rand -hex 32`) to enable. Send `Authorization: Bearer <token>`.
+`deploy.sh` generates `ADMIN_TOKEN` on first install (it fills it in on upgrade
+if the line was empty). Read it with:
+
+```bash
+sudo grep '^ADMIN_TOKEN=' /etc/oracle-feed.env
+```
+
+Then open `https://your-domain/admin` in the dashboard, paste the oracle URL and
+the token, and sign in. The console lists customers and usage, creates customers,
+changes plans, issues and revokes keys, disables and deletes customers. The token
+is kept in the tab's memory only and is never stored in the browser.
+
+Direct API calls send `Authorization: Bearer <token>` and are enabled only when
+`ADMIN_TOKEN` is set (otherwise `/admin/*` answers `404`).
 
 ```
 GET    /admin/customers
@@ -54,7 +67,8 @@ DELETE /admin/customers/:id/keys/:keyId
 ```
 
 Only call it over HTTPS. Better: block `/admin/` in nginx for everything but your own IP
-(`location /admin/ { allow 1.2.3.4; deny all; proxy_pass ...; }`), or leave `ADMIN_TOKEN` empty and use the CLI.
+(`location /admin/ { allow 1.2.3.4; deny all; proxy_pass ...; }`) when you do not use the web console,
+or rotate the token by editing `ADMIN_TOKEN` and restarting `oracle-feed`. See `SETUP.md` for the full guide.
 
 ## 3. Security checklist
 

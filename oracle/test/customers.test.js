@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CustomerStore } from "../src/customers.js";
 
-const clock = (t = Date.parse("2026-01-15T12:00:00Z")) => { const c = { t, now: () => c.t }; return c; };
+const clock = (t = Date.parse("2026-01-15T12:00:00Z")) => {
+  const c = { t, now: () => c.t };
+  return c;
+};
 
 test("key is shown once, stored hashed, and looks up its customer", () => {
   const s = new CustomerStore("");
@@ -20,17 +23,20 @@ test("revoked key stops working", () => {
 });
 
 test("per-minute limit blocks then resets after a minute", () => {
-  const c = clock(); const s = new CustomerStore("", c.now);
+  const c = clock();
+  const s = new CustomerStore("", c.now);
   const { customer } = s.create({ name: "A", limits: { perMinute: 2 } });
   const cu = s.find(customer.id);
-  assert.ok(s.consume(cu).ok); assert.ok(s.consume(cu).ok);
+  assert.ok(s.consume(cu).ok);
+  assert.ok(s.consume(cu).ok);
   assert.equal(s.consume(cu).reason, "rate_limited");
   c.t += 60_000;
   assert.ok(s.consume(cu).ok);
 });
 
 test("daily quota blocks and resets the next UTC day", () => {
-  const c = clock(); const s = new CustomerStore("", c.now);
+  const c = clock();
+  const s = new CustomerStore("", c.now);
   const cu = s.find(s.create({ name: "A", limits: { perMinute: 0, perDay: 3 } }).customer.id);
   for (let i = 0; i < 3; i++) assert.ok(s.consume(cu).ok);
   assert.equal(s.consume(cu).reason, "daily_quota_exceeded");
@@ -40,7 +46,9 @@ test("daily quota blocks and resets the next UTC day", () => {
 
 test("monthly quota blocks; enterprise 0 means unlimited", () => {
   const s = new CustomerStore("");
-  const cu = s.find(s.create({ name: "A", limits: { perMinute: 0, perDay: 0, perMonth: 1 } }).customer.id);
+  const cu = s.find(
+    s.create({ name: "A", limits: { perMinute: 0, perDay: 0, perMonth: 1 } }).customer.id,
+  );
   assert.ok(s.consume(cu).ok);
   assert.equal(s.consume(cu).reason, "monthly_quota_exceeded");
   const ent = s.find(s.create({ name: "E", plan: "enterprise" }).customer.id);
