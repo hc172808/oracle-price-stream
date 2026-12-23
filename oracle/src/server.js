@@ -4,6 +4,7 @@
 import http from "node:http";
 import { config } from "./config.js";
 import { FeedEngine } from "./feed.js";
+import { loadSources } from "./sources.js";
 import { readFileSync } from "node:fs";
 import { Alerter } from "./alerts.js";
 import { initSigner, getPublicKey } from "./signer.js";
@@ -12,7 +13,7 @@ import { CustomerStore, safeEqual } from "./customers.js";
 initSigner(config.signingKeyPath);
 
 const alerter = new Alerter(config);
-const engine = new FeedEngine(config, alerter);
+const engine = new FeedEngine(config, alerter, await loadSources(config.extraSources));
 const specYaml = (() => { try { return readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"); } catch { return ""; } })();
 const docsHtml = `<!doctype html><html><head><title>Oracle API</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"></head><body><div id="ui"></div><script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:"/openapi.yaml",dom_id:"#ui"})</script></body></html>`;
 engine.start();
@@ -107,8 +108,16 @@ async function admin(req, res, path) {
   }
 }
 
+const WINDOW_UNITS = { s: 1000, m: 60000, h: 3600000 };
+function parseWindow(raw) {
+  const m = /^(\d{1,6})([smh])$/.exec(String(raw).trim());
+  if (!m) return null;
+  const ms = Number(m[1]) * WINDOW_UNITS[m[2]];
+  return ms >= 10000 && ms <= 86400000 ? ms : null;
+}
+
 const symbolFromPath = (path) => {
-  const m = path.match(/^\/v1\/(?:price|history)\/([A-Za-z0-9]+)[-/]?([A-Za-z0-9]*)$/);
+  const m = path.match(/^\/v1\/(?:price|history|twap)\/([A-Za-z0-9]+)[-/]?([A-Za-z0-9]*)$/);
   return m ? `${m[1]}/${m[2] || "USD"}`.toUpperCase() : null;
 };
 
@@ -124,6 +133,9 @@ function prometheus() {
   for (const [id, h] of engine.sourceHealth) {
     lines.push(`oracle_source_success_total{source="${id}"} ${h.ok}`);
     lines.push(`oracle_source_failure_total{source="${id}"} ${h.fail}`);
+    lines.push(`oracle_source_rejected_total{source="${id}"} ${h.rejected}`);
+    lines.push(`oracle_source_reputation{source="${id}"} ${h.reputation}`);
+    lines.push(`oracle_source_effective_weight{source="${id}"} ${engine.effectiveWeight(id)}`);
     if (h.lastLatencyMs != null) lines.push(`oracle_source_latency_ms{source="${id}"} ${h.lastLatencyMs}`);
   }
   return lines.join("\n") + "\n";
@@ -185,6 +197,7 @@ const server = http.createServer(async (req, res) => {
         "GET /v1/prices",
         "GET /v1/price/:symbol   (e.g. /v1/price/BTC-USD)",
         "GET /v1/history/:symbol",
+        "GET /v1/twap/:symbol?window=5m",
         "GET /v1/usage           (customer keys)",
       ],
     });
@@ -206,6 +219,17 @@ const server = http.createServer(async (req, res) => {
     const points = engine.getHistory(symbol);
     if (!points.length) return reply(404, { error: "no_history", symbol });
     return reply(200, { symbol, points });
+  }
+
+  const twapMatch = path.match(/^\/v1\/twap\/([A-Za-z0-9]+)[-/]?([A-Za-z0-9]*)$/);
+  if (twapMatch) {
+    const symbol = `${twapMatch[1]}/${twapMatch[2] || "USD"}`.toUpperCase();
+    if (!config.symbols.includes(symbol)) return reply(404, { error: "unknown_symbol", symbol, supported: config.symbols });
+    const windowMs = parseWindow(url.searchParams.get("window") ?? "5m");
+    if (windowMs == null) return reply(400, { error: "invalid_window", allowed: "10s to 24h, e.g. 30s, 5m, 1h" });
+    const result = engine.getTwap(symbol, windowMs);
+    if (!result) return reply(404, { error: "no_history", symbol });
+    return reply(200, result);
   }
 
   return reply(404, { error: "not_found", path });

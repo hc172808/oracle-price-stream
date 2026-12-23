@@ -24,10 +24,10 @@ service. Checked items are implemented in this repository.
 - [x] Circuit breaker on large price jumps (two-round confirmation)
 - [x] Staleness marking and rolling history buffer
 - [x] Ed25519 signed reports, public key exposed at `/pubkey`
-- [ ] Volume-weighted aggregation option (VWAP across sources)
-- [ ] Per-source weights and dynamic reputation scoring (down-weight flaky feeds)
-- [ ] TWAP endpoint (`/v1/twap/:symbol?window=5m`) to resist momentary spikes
-- [ ] Support non-crypto assets (FX, equities, commodities) via pluggable adapters
+- [x] Volume-weighted aggregation option (VWAP across sources)
+- [x] Per-source weights and dynamic reputation scoring (down-weight flaky feeds)
+- [x] TWAP endpoint (`/v1/twap/:symbol?window=5m`) to resist momentary spikes
+- [x] Support non-crypto assets (FX, equities, commodities) via pluggable adapters
 - [x] Persist bounded accepted-price history to disk so restarts do not lose the window
 
 ## 2. API & clients
@@ -114,6 +114,10 @@ service. Checked items are implemented in this repository.
 | `MIN_SOURCES` | `3` | quorum required to publish |
 | `MAX_DEVIATION_PCT` | `5` | outlier rejection band |
 | `MAX_JUMP_PCT` | `10` | circuit-breaker threshold |
+| `AGGREGATION` | `median` | `median` or `vwap` (falls back to median without volume quorum) |
+| `SOURCE_WEIGHTS` | empty | static weights, e.g. `coinbase:2,okx:0.5` |
+| `REPUTATION_ALPHA` | `0.1` | EWMA rate for per-source reputation |
+| `REPUTATION_FLOOR` | `0.1` | minimum reputation multiplier on a source's weight |
 | `HISTORY_SIZE` | `720` | accepted observations retained per symbol |
 | `HISTORY_PATH` | `/var/lib/oracle-feed/history.json` | atomic on-disk history snapshot |
 | `API_KEYS` | empty | comma list; empty = public feed |
